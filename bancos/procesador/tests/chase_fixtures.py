@@ -85,6 +85,7 @@ class Cheques:
     cifrar: bool = False
     saldo_diario: bool = True
     codigo_margen: tuple[str, int] | None = None          # (título, índice): código de control en el margen derecho, a la altura de ese renglón
+    codigo_margen_solo: tuple[str, int] | None = None     # (título, índice): el código en su propia línea, justo debajo de ese renglón
 
 
 SIGNO = {"DEPOSITS AND ADDITIONS": 1, "ATM & DEBIT CARD WITHDRAWALS": -1, "ELECTRONIC WITHDRAWALS": -1, "FEES": -1}
@@ -148,6 +149,8 @@ def pdf_cheques(e: Cheques) -> bytes:
             top += 10
             for ex in x.extra:
                 h.renglon(top, *_palabras(84, ex)); top += 10
+            if e.codigo_margen_solo == (t, i):
+                h.renglon(top, (601, "10000000000000000002")); top += 10
             top += 3
             impresos += 1
         tot = sum((x.monto for x in xs), Decimal("0")) + e.total_impreso_extra.get(t, Decimal("0"))
