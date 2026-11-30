@@ -41,7 +41,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 'V1.66.1';
+  var VERSION = 'V1.66.2';
   /* V1.49 (#4) · notas de voz en cualquier idioma. El motor guarda el ORIGINAL (en el idioma en que se habló) y, si no es el
    * idioma del dueño del caso, la traducción DEBAJO con «— Traducción (inglés → español) —». Una transcripción que whisper no
    * entendió bien empieza con «⚠ Transcripción dudosa: »: el motor no la toma como decreto ni instrucción y pregunta. */
@@ -2997,6 +2997,10 @@
     var B = A.filter(function (x) { var r = x.resultado || {}; return x.tipo === 'crear_borrador' && x.estado === 'hecha' && Number(r.subtotal) > 0 && (!oid || !r.orden_id || Number(r.orden_id) === oid); }).sort(orden);
     var M = A.filter(function (x) { return x.tipo === 'crear_machote' && x.estado === 'hecha'; }).sort(orden);
     var ub = B[B.length - 1] || null, um = M[M.length - 1] || null, mv = c.machote_vigente && Number(c.machote_vigente.total) > 0 ? c.machote_vigente : null;
+    // V1.66.2 (fts-conceptualizador#50) · sin machote_vigente de la base, una acción crear_machote ANTERIOR al último borrador hecho no dice
+    // cuál es la versión vigente: las versiones que la persona guarda en el editor no son acciones, y la orden se escribió leyendo la vigente.
+    // Antes salía «La orden es de la versión anterior… la vigente: (el total de una versión vieja)» y el rayito ofrecía actualizar sin razón.
+    if (!mv && um && ub && (cuando(um) < cuando(ub) || (cuando(um) === cuando(ub) && Number(um.id) < Number(ub.id)))) um = null;
     var odoo = ub ? Number(ub.resultado.subtotal) : (H.ultimo_pdf && Number(H.ultimo_pdf.total) > 0 ? Number(H.ultimo_pdf.total) : null);
     var mach = mv ? { version: Number(mv.version) || null, total: Number(mv.total) } :
       um ? { version: Number((um.resultado || {}).version) || null, total: Number((um.resultado || {}).total) > 0 ? Number(um.resultado.total) : Number(((um.datos || {}).resumen || {}).total) || null } : null;

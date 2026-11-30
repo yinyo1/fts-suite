@@ -1,6 +1,11 @@
 {
-  "version": "V1.66.1",
+  "version": "V1.66.2",
   "historial": [
+    {
+      "version": "V1.66.2",
+      "fecha": "2026-11-30",
+      "nota": "fts-conceptualizador#50: el aviso «La orden es de la versión anterior» y el «Actualizar SO… en Odoo» del rayito ya no comparan contra una versión del machote anterior a la orden (las que guarda la persona en el editor no son acciones)."
+    },
     {
       "version": "V1.66.1",
       "fecha": "2026-11-30",
