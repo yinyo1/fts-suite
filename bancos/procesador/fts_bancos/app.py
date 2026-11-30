@@ -147,6 +147,23 @@ def _procesar(contenido: bytes, nombre: str, meta: dict, corrida_id):
                                   "requiere_correo": bool(problemas), "problemas": problemas}, default=str))
 
 
+@app.post("/reprocesar/{sha}")
+def reprocesar_sha(sha: str, corrida_id: int | None = None):
+    """Relee un archivo ya guardado desde bancos.blobs, en el servidor: el PDF no viaja por HTTP.
+    No crea archivos nuevos y sólo valida si cuadra al centavo (ver pipeline.reprocesar_por_sha).
+    No copia nada a OneDrive: si el resultado es 'validado', la copia canónica se sube aparte con /blob."""
+    if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):
+        raise HTTPException(400)
+    with conexion() as con:
+        cat = pipeline.catalogo_db(con)
+        reglas = pipeline.reglas_db(con)
+        r = pipeline.reprocesar_por_sha(con, sha, corrida_id, cat, reglas)
+    if not r.get("ok") and r.get("codigo") == "NO_EXISTE":
+        raise HTTPException(404, r["mensaje"])
+    log.info("reproceso %s… → %s", sha[:12], (r.get("estado_antes"), r.get("estado_despues"), r.get("codigo")))
+    return json.loads(json.dumps(r, default=str))
+
+
 @app.post("/ensayo")
 async def ensayo(req: Request, hoy: str = "2026-09-15"):
     """Corre el pipeline completo sobre un ZIP de fixtures SINTÉTICOS dentro de una transacción

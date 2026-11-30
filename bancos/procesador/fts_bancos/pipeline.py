@@ -179,6 +179,42 @@ def _cuenta_dict(c: Cuenta | None):
             "journal_odoo": c.journal_odoo}
 
 
+REPROCESABLES = ("rechazado", "formato_no_soportado", "no_cuadra", "recibido")
+
+
+def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo, reglas: list[Regla]) -> dict:
+    """Vuelve a leer un archivo YA GUARDADO, tomando sus bytes de bancos.blobs dentro del servidor.
+
+    Existe porque mandar el PDF de vuelta por n8n como bytes lo corrompió (archivos 326 y 327 de la
+    corrida 1970: «no es un PDF ni un ZIP»). Aquí el contenido nunca sale del servidor.
+    - No crea renglones en bancos.archivos ni avistamientos: trabaja sobre el renglón que ya existe.
+    - Comprueba que el sha256 del contenido guardado sea el pedido antes de leerlo.
+    - Sólo relee lo que no quedó bien (rechazado, sin lector, no cuadra). Un validado o un duplicado
+      no se toca; un sospechoso tampoco. Un ZIP no se relee por aquí: cada pieza tiene su propio sha.
+    - La regla de validación es la de siempre: el lector marca «validado» sólo si cuadra al centavo.
+    Devuelve el item del manifiesto con el estado antes y después."""
+    with con.cursor() as cur:
+        cur.execute("SELECT a.*, b.contenido FROM bancos.archivos a JOIN bancos.blobs b ON b.sha256=a.sha256 WHERE a.sha256=%s", (sha,))
+        fila = cur.fetchone()
+    if not fila:
+        return {"ok": False, "codigo": "NO_EXISTE", "mensaje": "no hay un archivo guardado con ese sha256"}
+    contenido = bytes(fila.pop("contenido"))
+    if sha256_bytes(contenido) != sha:
+        return {"ok": False, "codigo": "BLOB_NO_COINCIDE", "mensaje": "el contenido guardado no corresponde a su sha256; no se leyó"}
+    antes = fila["estado"]
+    if fila["tipo_detectado"] == "zip":
+        return {"ok": False, "codigo": "ES_ZIP", "mensaje": "un ZIP no se relee por sha: se relee cada pieza por el suyo", "estado": antes}
+    if antes not in REPROCESABLES:
+        return {"ok": True, "reprocesado": False, "estado_antes": antes, "estado_despues": antes,
+                "motivo": f"el archivo está '{antes}': sólo se releen los rechazados, sin lector o que no cuadran"}
+    item = _procesar_documento(con, fila, contenido, fila["nombre_original"], {"origen": "reproceso", "reprocesar": True},
+                               corrida_id, catalogo, reglas)
+    item.es_pieza_de_zip = fila["zip_origen_id"] is not None
+    _guardar_avisos(con, corrida_id, item)
+    evento(con, corrida_id, "info", "REPROCESO_POR_SHA", f"{antes} → {item.estado}", sha)
+    return {"ok": True, "reprocesado": True, "estado_antes": antes, "estado_despues": item.estado, "item": item.dict()}
+
+
 def es_candidato(contenido: bytes, catalogo: Catalogo) -> bool:
     """¿Vale la pena guardar este archivo? Para el inventario de carpetas revueltas
     (facturas, CEPs, SIPARE…): sólo PDFs con pinta de estado de cuenta, o ZIPs que los traigan.
