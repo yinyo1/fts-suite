@@ -3043,7 +3043,13 @@
   /** «Actualizar» de la línea: el MISMO clic que la tarjeta del borrador si hay uno propuesto; si no, se le pide al motor (como el rayito de la V1.57a). */
   function actualizarOrden(c, bt) {
     var O = ordenOdoo(); if (!O) return;
-    var bp = ((ST.hilo && ST.hilo.acciones) || []).filter(function (a) { return a.tipo === 'crear_borrador' && a.estado === 'propuesta'; }).pop();
+    // V1.66.2 (fts-conceptualizador#50) · solo la tarjeta de un borrador NUEVO: nunca «↺ Deshacer» (datos.deshacer, que regresa los textos de
+    // antes) ni una propuesta anterior a la última orden escrita. En f7c304 este botón agarraba la 1146 (Deshacer) y la mandaba como
+    // «actualizar» con version_leida 3, sin confirmación. Sin una tarjeta así, se le pide al motor, que lee la versión vigente.
+    var AA = (ST.hilo && ST.hilo.acciones) || [], tt = function (a) { return Date.parse(a.hecha_at || a.created_at || '') || 0; };
+    var ubh = AA.filter(function (a) { return a.tipo === 'crear_borrador' && a.estado === 'hecha'; }).sort(function (a, b) { return tt(a) - tt(b) || Number(a.id) - Number(b.id); }).pop();
+    var bp = AA.filter(function (a) { return a.tipo === 'crear_borrador' && a.estado === 'propuesta' && !(a.datos && a.datos.deshacer === true) &&
+      (!ubh || tt(a) > tt(ubh) || (tt(a) === tt(ubh) && Number(a.id) > Number(ubh.id))); }).pop();
     if (bp) return lanzarClic({ acc: bp.datos && bp.datos.referencias && bp.datos.referencias.n ? 'refok' : 'hacer', id: bp.id }, c, bt);
     return lanzarSiguiente({ txt: 'Actualizar ' + O.so + ' en Odoo', acc: 'mandar', texto: 'Actualiza ' + O.so + ' en Odoo con el machote nuevo' }, c, bt || document.createElement('button'));
   }
