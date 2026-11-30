@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from . import PARSER_VERSION, bbva, entrada, jeeves, validar
+from . import PARSER_VERSION, bbva, chase, entrada, jeeves, validar
 from .clasificar import VERSION_CLASIFICADOR, Regla, clasificar, emparejar, reglas_base
 from .cuentas import Catalogo, rfc_fts, Cuenta, cargar_de_entorno
 from .util import (NOMBRE_MES, fmt, mascara, periodo_anterior, periodo_siguiente,
@@ -25,6 +25,7 @@ CARPETA_OTRAS = f"{RAIZ_ORIGINALES}/Otras cuentas por identificar"
 CARPETA_JEEVES = f"{RAIZ_ORIGINALES}/Jeeves Tarjeta Credito"
 CARPETA_PAYANA = f"{RAIZ_ORIGINALES}/Payana"
 BUZON = "00 Buzon de carga - subir aqui"
+EMPRESA_FTS = "Servicios FTS SA de CV"   # archivos.empresa (bancos_0014); la LLC la pone chase.py
 
 
 def ahora() -> datetime:
@@ -179,6 +180,49 @@ def _cuenta_dict(c: Cuenta | None):
             "journal_odoo": c.journal_odoo}
 
 
+REPROCESABLES = ("rechazado", "formato_no_soportado", "no_cuadra", "recibido")
+
+
+def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo, reglas: list[Regla]) -> dict:
+    """Vuelve a leer un archivo YA GUARDADO, tomando sus bytes de bancos.blobs dentro del servidor.
+
+    Existe porque mandar el PDF de vuelta por n8n como bytes lo corrompió (archivos 326 y 327 de la
+    corrida 1970: «no es un PDF ni un ZIP»). Aquí el contenido nunca sale del servidor.
+    - No crea renglones en bancos.archivos ni avistamientos: trabaja sobre el renglón que ya existe.
+    - Comprueba que el sha256 del contenido guardado sea el pedido antes de leerlo.
+    - Sólo relee lo que no quedó bien (rechazado, sin lector, no cuadra). Un validado o un duplicado
+      no se toca; un sospechoso tampoco. Un ZIP no se relee por aquí: cada pieza tiene su propio sha.
+    - La regla de validación es la de siempre: el lector marca «validado» sólo si cuadra al centavo.
+    Devuelve el item del manifiesto con el estado antes y después."""
+    with con.cursor() as cur:
+        cur.execute("SELECT a.*, b.contenido FROM bancos.archivos a JOIN bancos.blobs b ON b.sha256=a.sha256 WHERE a.sha256=%s", (sha,))
+        fila = cur.fetchone()
+    if not fila:
+        return {"ok": False, "codigo": "NO_EXISTE", "mensaje": "no hay un archivo guardado con ese sha256"}
+    contenido = bytes(fila.pop("contenido"))
+    if sha256_bytes(contenido) != sha:
+        return {"ok": False, "codigo": "BLOB_NO_COINCIDE", "mensaje": "el contenido guardado no corresponde a su sha256; no se leyó"}
+    antes = fila["estado"]
+    if fila["tipo_detectado"] == "zip":
+        return {"ok": False, "codigo": "ES_ZIP", "mensaje": "un ZIP no se relee por sha: se relee cada pieza por el suyo", "estado": antes}
+    if antes not in REPROCESABLES:
+        return {"ok": True, "reprocesado": False, "estado_antes": antes, "estado_despues": antes,
+                "motivo": f"el archivo está '{antes}': sólo se releen los rechazados, sin lector o que no cuadran"}
+    item = _procesar_documento(con, fila, contenido, fila["nombre_original"], {"origen": "reproceso", "reprocesar": True},
+                               corrida_id, catalogo, reglas)
+    item.es_pieza_de_zip = fila["zip_origen_id"] is not None
+    _guardar_avisos(con, corrida_id, item)
+    evento(con, corrida_id, "info", "REPROCESO_POR_SHA", f"{antes} → {item.estado}", sha)
+    return {"ok": True, "reprocesado": True, "estado_antes": antes, "estado_despues": item.estado, "item": item.dict()}
+
+
+def es_estado_de_banco(texto: str) -> bool:
+    """Estado de cuenta en inglés de un banco sin lector: trae un saldo de apertura, uno de cierre y la palabra
+    statement. Sólo decide el MOTIVO del rechazo (sin lector contra «no es un estado de cuenta»)."""
+    return bool(re.search(r"statement", texto, re.I) and re.search(r"(Beginning|Opening|Previous)\s+Balance", texto, re.I)
+                and re.search(r"(Ending|Closing|New)\s+Balance", texto, re.I))
+
+
 def es_candidato(contenido: bytes, catalogo: Catalogo) -> bool:
     """¿Vale la pena guardar este archivo? Para el inventario de carpetas revueltas
     (facturas, CEPs, SIPARE…): sólo PDFs con pinta de estado de cuenta, o ZIPs que los traigan.
@@ -278,7 +322,13 @@ def _toca_reprocesar(con, fila, meta) -> bool:
         return True   # se vuelve a abrir; cada pieza decide por su cuenta
     with con.cursor() as cur:
         cur.execute("SELECT 1 FROM bancos.estados WHERE archivo_id=%s AND parser_version=%s", (fila["id"], bbva.PARSER_VERSION))
-        return cur.fetchone() is None
+        if cur.fetchone():
+            return False
+        if _hay_chase(cur):
+            cur.execute("SELECT 1 FROM bancos.chase_estados WHERE archivo_id=%s AND parser_version=%s", (fila["id"], chase.PARSER_VERSION))
+            if cur.fetchone():
+                return False
+        return True
 
 
 def identificar_cuenta(est, catalogo: Catalogo):
@@ -359,6 +409,8 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
                         "Revisen el origen del archivo; no se procesó.", corrida_id, "SOSPECHOSO", detalle={"fragmento": sosp})
     if jeeves.es_pdf_jeeves(texto):
         return _procesar_pdf_jeeves(con, fila, contenido, nombre, corrida_id)
+    if chase.detectar(texto):
+        return _procesar_pdf_chase(con, fila, contenido, nombre, corrida_id)
     es_bbva = bool(re.search(r"BBVA", texto) and bbva.RE_PERIODO.search(texto))
     if not es_bbva:
         if jeeves.texto_payana(texto):
@@ -370,10 +422,12 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
                           corrida_id, "JEEVES_NO_ES_ESTADO", accion="copiar")
             it.carpeta_destino, it.nombre_destino = CARPETA_JEEVES, nombre
             return it
-        if re.search(r"ESTADO\s+DE\s+CUENTA", texto, re.I):
+        if re.search(r"ESTADO\s+DE\s+CUENTA", texto, re.I) or es_estado_de_banco(texto):
+            # un estado de un banco que todavía no se lee NO es «no es un estado de cuenta» (fts-chats#23)
             it = _rechazo(con, fila, nombre, "pdf_otro_banco", "formato_no_soportado",
-                          "estado de cuenta de un banco sin parser (no es BBVA)", "Quedó en 'Otras cuentas por identificar'.",
-                          corrida_id, "OTRO_BANCO", accion="otras")
+                          "recibido, todavía no hay lector de este banco",
+                          "No hay que hacer nada: quedó guardado en 'Otras cuentas por identificar' y se lee cuando exista el lector de este banco.",
+                          corrida_id, "BANCO_SIN_LECTOR", accion="otras")
             it.carpeta_destino, it.nombre_destino = CARPETA_OTRAS, nombre
             return it
         return _rechazo(con, fila, nombre, "pdf", "rechazado", "el PDF no es un estado de cuenta",
@@ -461,7 +515,7 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
         else:
             motivo = (f"conflicto de versión: ya existe {cuenta.banco} {cuenta.alias} {cuenta.mask} {periodo} "
                       f"('{previo['nombre_canonico']}') con movimientos distintos; no se sobrescribió")
-        _marcar(con, fila["id"], estado="duplicado" if mismo else "rechazado", tipo_detectado="bbva_estado",
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="duplicado" if mismo else "rechazado", tipo_detectado="bbva_estado",
                 cuenta_id=cuenta.id, periodo=periodo, motivo=motivo)
         evento(con, corrida_id, "aviso" if mismo else "rechazo", "DUPLICADO_LOGICO" if mismo else "CONFLICTO_VERSION", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "bbva_estado", "duplicado" if mismo else "rechazado",
@@ -471,18 +525,98 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
                     **base)
     if not (ok1 and ok2):
         motivo = (d1.get("texto") if not ok1 else d2.get("texto")) or "no cuadra"
-        _marcar(con, fila["id"], estado="no_cuadra", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="no_cuadra", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
                 motivo=motivo, nombre_canonico=canonico)
         evento(con, corrida_id, "rechazo", "NO_CUADRA", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "bbva_estado", "no_cuadra", "rechazados", motivo=motivo,
                     nombre_destino=canonico,
                     instruccion="Vuelvan a descargar ese mes del portal BBVA (PDF original completo, todas las páginas) y súbanlo.",
                     **base)
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
             nombre_canonico=canonico, ruta_canonica=f"{cuenta.carpeta_anio(periodo)}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"{cuenta.alias} {cuenta.mask} {periodo} V1/V2 ok", fila["sha256"])
     return Item(fila["sha256"], nombre, None, "bbva_estado", "validado", "copiar",
                 carpeta_destino=cuenta.carpeta_anio(periodo), nombre_destino=canonico, **base)
+
+
+# ── Chase (FTS Full Technology Systems LLC, otra empresa: tablas propias, fts-chats#23) ──
+def _hay_chase(cur) -> bool:
+    cur.execute("SELECT to_regclass('bancos.chase_estados') IS NOT NULL AS hay")
+    return bool(cur.fetchone()["hay"])
+
+
+def _procesar_pdf_chase(con, fila, contenido, nombre, corrida_id) -> Item:
+    with con.cursor() as cur:
+        if not _hay_chase(cur):
+            return _rechazo(con, fila, nombre, "chase", "formato_no_soportado",
+                            "recibido, el lector de Chase está listo pero falta aplicar la migración bancos_0014",
+                            "No hay que hacer nada: quedó guardado y se lee al aplicar la migración.", corrida_id, "CHASE_SIN_MIGRACION")
+    try:
+        est = chase.parsear(contenido)
+    except chase.ErrorChase as e:
+        return _rechazo(con, fila, nombre, "chase", "rechazado", f"no se pudo leer el estado de Chase: {e.mensaje}",
+                        "Descarguen de nuevo el estado del portal de Chase (More > Statements, PDF completo) y súbanlo.",
+                        corrida_id, e.codigo)
+    tipo = est.tipo_detectado
+    if not est.empresa_ok:
+        motivo = f"estado de Chase que no es de {chase.EMPRESA}"
+        _marcar(con, fila["id"], estado="rechazado", tipo_detectado=tipo, periodo=est.ciclo, motivo=motivo)
+        evento(con, corrida_id, "aviso", "CHASE_OTRA_RAZON_SOCIAL", motivo, fila["sha256"])
+        return Item(fila["sha256"], nombre, None, tipo, "rechazado", "otras", archivo_id=fila["id"], carpeta_destino=CARPETA_OTRAS,
+                    nombre_destino=f"Chase_Ajena_{est.cuenta_mask.strip('…')}_{est.ciclo}.pdf", periodo=est.ciclo, motivo=motivo,
+                    instruccion="Se guardó en 'Otras cuentas por identificar'. Si sí es de FTS, avisen a Esteban.")
+    ok, det = chase.validar(est)
+    h = chase.huella(est)
+    canonico = chase.nombre_pdf(est)
+    carpeta = chase.carpeta(est)
+    base = {"periodo": est.ciclo, "v1": ok, "v2": ok, "avisos": list(est.avisos), "archivo_id": fila["id"],
+            "cuenta": {"clave": tipo, "banco": "Chase", "alias": chase.etiqueta(est), "mask": est.cuenta_mask, "moneda": chase.MONEDA,
+                       "journal_odoo": None},
+            "detalle": {"empresa": chase.EMPRESA, "movimientos": len(est.movimientos), "paginas": est.paginas, "huella": h,
+                        "saldo_inicial": str(est.saldo_inicial), "saldo_final": str(est.saldo_final), "v": det.get("texto")}}
+    with con.cursor() as cur:
+        cur.execute("""SELECT c.id, c.huella, a.nombre_canonico FROM bancos.chase_estados c JOIN bancos.archivos a ON a.id=c.archivo_id
+                       WHERE c.producto=%s AND c.cuenta_mask=%s AND c.ciclo=%s AND c.archivo_id<>%s AND a.estado='validado'
+                       ORDER BY c.id LIMIT 1""", (est.producto, est.cuenta_mask, est.ciclo, fila["id"]))
+        previo = cur.fetchone()
+        cur.execute("""INSERT INTO bancos.chase_estados (archivo_id, parser_version, empresa, producto, cuenta_mask, ciclo,
+                         periodo_inicio, periodo_fin, moneda, saldo_inicial, saldo_final, resumen, num_movimientos, paginas,
+                         v_ok, v_detalle, huella, corrida_id)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON CONFLICT (archivo_id, parser_version) DO NOTHING RETURNING id""",
+                    (fila["id"], est.parser_version, chase.EMPRESA, est.producto, est.cuenta_mask, est.ciclo, est.periodo_inicio,
+                     est.periodo_fin, chase.MONEDA, est.saldo_inicial, est.saldo_final, _j(est.resumen), len(est.movimientos),
+                     est.paginas, ok, _j(det), h, corrida_id))
+        nuevo = cur.fetchone()
+        if nuevo:
+            for x in est.movimientos:
+                hx = sha256_bytes(f"{est.producto}|{est.cuenta_mask}|{est.ciclo}|{x.renglon}|{x.fecha}|{x.seccion}|{x.monto}".encode())
+                cur.execute("""INSERT INTO bancos.chase_movimientos (estado_id, renglon, pagina, seccion, fecha, descripcion, monto, tarjeta, hash)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            (nuevo["id"], x.renglon, x.pagina, x.seccion, x.fecha, x.descripcion[:500] or None, x.monto, x.tarjeta, hx))
+    if previo:
+        mismo = previo["huella"] == h
+        motivo = (f"copia del mismo estado que '{previo['nombre_canonico']}' (mismos movimientos, otro archivo)" if mismo else
+                  f"conflicto de versión: ya existe Chase {chase.etiqueta(est)} {est.cuenta_mask} {est.ciclo} "
+                  f"('{previo['nombre_canonico']}') con movimientos distintos; no se sobrescribió")
+        _marcar(con, fila["id"], estado="duplicado" if mismo else "rechazado", tipo_detectado=tipo, periodo=est.ciclo, motivo=motivo,
+                empresa=chase.EMPRESA)
+        evento(con, corrida_id, "aviso" if mismo else "rechazo", "DUPLICADO_LOGICO" if mismo else "CONFLICTO_VERSION", motivo, fila["sha256"])
+        return Item(fila["sha256"], nombre, None, tipo, "duplicado" if mismo else "rechazado", "duplicado" if mismo else "rechazados",
+                    motivo=motivo, carpeta_destino=f"{BUZON}/Duplicados" if mismo else None, nombre_destino=nombre if mismo else None,
+                    instruccion=None if mismo else "Hay dos estados distintos de Chase para el mismo mes y cuenta. Confirmen en el portal cuál es el bueno.",
+                    **base)
+    if not ok:
+        motivo = det.get("texto") or "no cuadra"
+        _marcar(con, fila["id"], estado="no_cuadra", tipo_detectado=tipo, periodo=est.ciclo, motivo=motivo[:2000],
+                nombre_canonico=canonico, empresa=chase.EMPRESA)
+        evento(con, corrida_id, "rechazo", "NO_CUADRA", motivo[:2000], fila["sha256"])
+        return Item(fila["sha256"], nombre, None, tipo, "no_cuadra", "rechazados", motivo=motivo, nombre_destino=canonico,
+                    instruccion="Vuelvan a descargar ese estado del portal de Chase (PDF completo, todas las páginas) y súbanlo.", **base)
+    _marcar(con, fila["id"], estado="validado", tipo_detectado=tipo, periodo=est.ciclo, nombre_canonico=canonico,
+            ruta_canonica=f"{carpeta}/{canonico}", motivo=None, empresa=chase.EMPRESA)
+    evento(con, corrida_id, "info", "VALIDADO", f"Chase {chase.etiqueta(est)} {est.cuenta_mask} {est.ciclo} V1/V2 ok", fila["sha256"])
+    return Item(fila["sha256"], nombre, None, tipo, "validado", "copiar", carpeta_destino=carpeta, nombre_destino=canonico, **base)
 
 
 # ── Jeeves (tarjeta de crédito) y Payana ──
@@ -571,7 +705,7 @@ def _procesar_pdf_jeeves(con, fila, contenido, nombre, corrida_id) -> Item:
         mismo = previo["huella"] == h
         motivo = (f"copia del mismo estado que '{previo['nombre_canonico']}' (mismos renglones, otro archivo)" if mismo else
                   f"conflicto de versión: ya existe el estado de Jeeves {ciclo} ('{previo['nombre_canonico']}') con renglones distintos; no se sobrescribió")
-        _marcar(con, fila["id"], estado="duplicado" if mismo else "rechazado", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo)
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="duplicado" if mismo else "rechazado", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo)
         evento(con, corrida_id, "aviso" if mismo else "rechazo", "DUPLICADO_LOGICO" if mismo else "CONFLICTO_VERSION", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "jeeves", "duplicado" if mismo else "rechazado", "duplicado" if mismo else "rechazados",
                     motivo=motivo, carpeta_destino=f"{BUZON}/Duplicados" if mismo else None, nombre_destino=nombre if mismo else None,
@@ -579,12 +713,12 @@ def _procesar_pdf_jeeves(con, fila, contenido, nombre, corrida_id) -> Item:
                     **base)
     if not ok1:
         motivo = d1.get("texto") or "no cuadra"
-        _marcar(con, fila["id"], estado="no_cuadra", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo, nombre_canonico=canonico)
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="no_cuadra", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo, nombre_canonico=canonico)
         evento(con, corrida_id, "rechazo", "NO_CUADRA", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "jeeves", "no_cuadra", "rechazados", motivo=motivo, nombre_destino=canonico,
                     instruccion="Vuelvan a descargar el estado de ese ciclo del portal de Jeeves (PDF completo, todas las páginas) y súbanlo.",
                     **base)
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="jeeves", periodo=ciclo, nombre_canonico=canonico,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="jeeves", periodo=ciclo, nombre_canonico=canonico,
             ruta_canonica=f"{carpeta}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"Jeeves {ciclo} V1 ok", fila["sha256"])
     return Item(fila["sha256"], nombre, None, "jeeves", "validado", "copiar", carpeta_destino=carpeta, nombre_destino=canonico, **base)
@@ -673,7 +807,7 @@ def _procesar_csv_jeeves(con, fila, contenido, nombre, meta, corrida_id) -> Item
                              t["tiene_comprobante"], t["comprobantes"], t["tarjeta_nombre"], t["tarjeta"], t["tarjeta_tipo"], t["sat_uuid"],
                              t["sat_uuid_valido"], t["sat_subtotal"], t["sat_tax"], t["sat_total"], t["sat_emisor_rfc"],
                              t["sat_emisor_nombre"], t["sat_status"], _j(t["extra"])))
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="jeeves_csv", nombre_canonico=canonico,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="jeeves_csv", nombre_canonico=canonico,
             ruta_canonica=f"{carpeta}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"Jeeves CSV {x.anio}: {nuevas} nuevas, {versiones} con cambios, {repetidas} repetidas",
            fila["sha256"], {"anio": x.anio, "descarga": str(descarga)})

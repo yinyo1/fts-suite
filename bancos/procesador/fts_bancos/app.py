@@ -147,6 +147,23 @@ def _procesar(contenido: bytes, nombre: str, meta: dict, corrida_id):
                                   "requiere_correo": bool(problemas), "problemas": problemas}, default=str))
 
 
+@app.post("/reprocesar/{sha}")
+def reprocesar_sha(sha: str, corrida_id: int | None = None):
+    """Relee un archivo ya guardado desde bancos.blobs, en el servidor: el PDF no viaja por HTTP.
+    No crea archivos nuevos y sólo valida si cuadra al centavo (ver pipeline.reprocesar_por_sha).
+    No copia nada a OneDrive: si el resultado es 'validado', la copia canónica se sube aparte con /blob."""
+    if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):
+        raise HTTPException(400)
+    with conexion() as con:
+        cat = pipeline.catalogo_db(con)
+        reglas = pipeline.reglas_db(con)
+        r = pipeline.reprocesar_por_sha(con, sha, corrida_id, cat, reglas)
+    if not r.get("ok") and r.get("codigo") == "NO_EXISTE":
+        raise HTTPException(404, r["mensaje"])
+    log.info("reproceso %s… → %s", sha[:12], (r.get("estado_antes"), r.get("estado_despues"), r.get("codigo")))
+    return json.loads(json.dumps(r, default=str))
+
+
 @app.post("/ensayo")
 async def ensayo(req: Request, hoy: str = "2026-09-15"):
     """Corre el pipeline completo sobre un ZIP de fixtures SINTÉTICOS dentro de una transacción
@@ -271,6 +288,63 @@ def diag_jeeves(sha: str):
         "statement_date": est.statement_date, "paginas": est.paginas, "razon_social_fts": est.razon_social_fts,
         "renglones": len(est.renglones), "renglones_sin_fecha": sin_fecha, "avisos": est.avisos,
         "resumen": est.resumen, "v1_ok": ok1, "v1": d1, "por_tipo": por_tipo, "conceptos_jeeves": conceptos}, default=str))
+
+
+@app.get("/diag/chase/{sha}")
+def diag_chase_sha(sha: str):
+    """Ensayo del lector de Chase sobre un PDF ya recibido, SIN ESCRIBIR (fts-chats#23)."""
+    from . import chase as _c
+    if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):
+        raise HTTPException(400)
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("SELECT contenido FROM bancos.blobs WHERE sha256=%s", (sha,))
+        r = cur.fetchone()
+    if not r:
+        raise HTTPException(404)
+    try:
+        est = _c.parsear(bytes(r["contenido"]))
+    except _c.ErrorChase as e:
+        return {"ok": False, "codigo": e.codigo, "mensaje": e.mensaje, "parser_version": _c.PARSER_VERSION}
+    ok, det = _c.validar(est)
+    return json.loads(json.dumps(_c.resumen_diag(est, ok, det), default=str))
+
+
+@app.get("/diag/chase")
+def diag_chase_todos():
+    """Todos los PDF guardados que son de Chase, leídos SIN ESCRIBIR: validación por archivo, la cadena de
+    saldos (V3) por cuenta y el cruce de pagos tarjeta↔cheques. Es el inventario antes de reprocesar."""
+    from . import bbva as _b, chase as _c
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("""SELECT a.id, a.sha256, a.estado, a.tipo_detectado, a.periodo FROM bancos.archivos a
+                       WHERE a.estado <> 'sospechoso' AND a.tipo_detectado IN ('pdf','pdf_otro_banco','chase','chase_cheques','chase_tarjeta')
+                       ORDER BY a.id""")
+        filas = cur.fetchall()
+    archivos, estados = [], []
+    for f in filas:
+        with conexion() as con, con.cursor() as cur:
+            cur.execute("SELECT contenido FROM bancos.blobs WHERE sha256=%s", (f["sha256"],))
+            contenido = bytes(cur.fetchone()["contenido"])
+        try:
+            texto = "\n".join(_b.texto_paginas(contenido, max_paginas=3))
+        except Exception:
+            continue
+        if not _c.detectar(texto):
+            continue
+        base = {"archivo_id": f["id"], "sha": f["sha256"][:12], "estado_hoy": f["estado"]}
+        try:
+            est = _c.parsear(contenido)
+        except _c.ErrorChase as e:
+            archivos.append({**base, "ok": False, "codigo": e.codigo, "mensaje": e.mensaje})
+            continue
+        ok, det = _c.validar(est)
+        d = _c.resumen_diag(est, ok, det)
+        archivos.append({**base, **{k: d[k] for k in ("producto", "cuenta", "empresa", "ciclo", "periodo", "paginas", "saldo_inicial",
+                                                      "saldo_final", "movimientos", "validado_si_se_reprocesa", "texto")},
+                         "pruebas_que_fallan": [p for p in det["pruebas"] if not p["ok"]]})
+        if ok and est.empresa_ok:
+            estados.append(est)
+    return json.loads(json.dumps({"ok": True, "parser_version": _c.PARSER_VERSION, "archivos": archivos,
+                                  "cadena": _c.cadena(estados), "cruce_pagos": _c.cruce_pagos(estados)}, default=str))
 
 
 @app.get("/blob/{sha}")
