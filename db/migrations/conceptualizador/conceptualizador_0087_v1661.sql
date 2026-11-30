@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- conceptualizador_0083 · V1.66.1 (fts-conceptualizador#50) · el caso apunta a la orden que crea el agente
+-- conceptualizador_0087 · V1.66.1 (fts-conceptualizador#50) · el caso apunta a la orden que crea el agente
 --
 -- Lo que el agente escribe por su cuenta (hechas_agente, 0034) queda como acción hecha, pero el caso no apuntaba a la orden; el clic
 -- (0002) y el robot (0041) sí. Sin la orden en el caso no hay PDF por la suite (cliente_ver: SIN_ORDEN) y la pantalla no sabe que existe.
@@ -9,10 +9,10 @@
 --   · api_motor modo salud trae orden_caso_sin_apuntar: casos abiertos con un borrador hecho que tiene orden y el caso sin orden_id, de
 --     más de 10 minutos, con lo que dice el machote (odoo_so_id) para comparar. Solo lectura; lo pinta salud-diaria como alarma.
 --   · interruptores_nombres(): la de la 0073 más orden_caso_v166.
--- ORDEN: 0082 → 0083. Aditiva e idempotente. Reversa: reversas/reversa_0083.sql.
+-- ORDEN: 0086 → 0087 (las 0083–0086 son de la V1.67, ya aplicadas). Aditiva e idempotente. Reversa: reversas/reversa_0087.sql.
 -- ═══════════════════════════════════════════════════════════════════════════
 CREATE OR REPLACE FUNCTION conceptualizador.interruptores_nombres() RETURNS text[]
-LANGUAGE sql IMMUTABLE AS $in83$
+LANGUAGE sql IMMUTABLE AS $in87$
   SELECT ARRAY['estados_reales','cerrar_colgados','arranque_auto','saltar_sin_novedad','relevo_v152','aviso_motor_caido',
                'experimento_contexto','tope_v152','moneda_decreto','margen_por_seccion','un_solo_dato','menu_hoja',
                'robot_config_base',
@@ -61,20 +61,20 @@ LANGUAGE sql IMMUTABLE AS $in83$
                'casos_propios_v164',
                'limpio_v164',
                'orden_caso_v166']
-$in83$;
+$in87$;
 
 
-DO $ren83m$
+DO $ren87m$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                  WHERE n.nspname = 'conceptualizador' AND p.proname = 'api_motor_0083prev') THEN
-    ALTER FUNCTION conceptualizador.api_motor(jsonb) RENAME TO api_motor_0083prev;
+                  WHERE n.nspname = 'conceptualizador' AND p.proname = 'api_motor_0087prev') THEN
+    ALTER FUNCTION conceptualizador.api_motor(jsonb) RENAME TO api_motor_0087prev;
   END IF;
 END
-$ren83m$;
+$ren87m$;
 
 CREATE OR REPLACE FUNCTION conceptualizador.api_motor(p jsonb) RETURNS jsonb
-LANGUAGE plpgsql AS $mot83$
+LANGUAGE plpgsql AS $mot87$
 DECLARE
   v_r    jsonb;
   v_resp jsonb := CASE WHEN jsonb_typeof(p->'respuesta') = 'object' THEN p->'respuesta' ELSE '{}'::jsonb END;
@@ -87,7 +87,7 @@ DECLARE
   v_out  jsonb := '[]'::jsonb;
   x      jsonb;
 BEGIN
-  v_r := conceptualizador.api_motor_0083prev(p);
+  v_r := conceptualizador.api_motor_0087prev(p);
 
   -- entregar · el caso apunta a la orden que creó el agente
   IF p->>'modo' = 'entregar' AND coalesce((v_r->>'ok')::boolean, false) AND NOT coalesce((v_r->>'ya_estaba')::boolean, false)
@@ -134,18 +134,18 @@ BEGIN
   END IF;
   RETURN v_r;
 END
-$mot83$;
+$mot87$;
 ALTER FUNCTION conceptualizador.api_motor(jsonb) SECURITY DEFINER SET search_path = conceptualizador, public;
-ALTER FUNCTION conceptualizador.api_motor_0083prev(jsonb) SECURITY DEFINER SET search_path = conceptualizador, public;
-REVOKE ALL ON FUNCTION conceptualizador.api_motor_0083prev(jsonb) FROM PUBLIC;
-DO $gr83$
+ALTER FUNCTION conceptualizador.api_motor_0087prev(jsonb) SECURITY DEFINER SET search_path = conceptualizador, public;
+REVOKE ALL ON FUNCTION conceptualizador.api_motor_0087prev(jsonb) FROM PUBLIC;
+DO $gr87$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'conceptualizador_app') THEN
-    REVOKE ALL ON FUNCTION conceptualizador.api_motor_0083prev(jsonb) FROM conceptualizador_app;
+    REVOKE ALL ON FUNCTION conceptualizador.api_motor_0087prev(jsonb) FROM conceptualizador_app;
     GRANT EXECUTE ON FUNCTION conceptualizador.api_motor(jsonb) TO conceptualizador_app;
   END IF;
 END
-$gr83$;
+$gr87$;
 
 -- Prendido global (decisión de Esteban, fts-conceptualizador#50): el candado de arriba exige que la orden sea la del machote del caso.
 INSERT INTO conceptualizador.config (clave, valor) VALUES ('interruptor:orden_caso_v166', '1')
