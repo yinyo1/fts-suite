@@ -148,7 +148,7 @@ def _procesar(contenido: bytes, nombre: str, meta: dict, corrida_id):
 
 
 @app.post("/reprocesar/{sha}")
-def reprocesar_sha(sha: str, corrida_id: int | None = None):
+def reprocesar_sha(sha: str, corrida_id: int | None = None, releer: bool = False):
     """Relee un archivo ya guardado desde bancos.blobs, en el servidor: el PDF no viaja por HTTP.
     No crea archivos nuevos y sólo valida si cuadra al centavo (ver pipeline.reprocesar_por_sha).
     No copia nada a OneDrive: si el resultado es 'validado', la copia canónica se sube aparte con /blob."""
@@ -157,7 +157,7 @@ def reprocesar_sha(sha: str, corrida_id: int | None = None):
     with conexion() as con:
         cat = pipeline.catalogo_db(con)
         reglas = pipeline.reglas_db(con)
-        r = pipeline.reprocesar_por_sha(con, sha, corrida_id, cat, reglas)
+        r = pipeline.reprocesar_por_sha(con, sha, corrida_id, cat, reglas, releer=releer)
     if not r.get("ok") and r.get("codigo") == "NO_EXISTE":
         raise HTTPException(404, r["mensaje"])
     log.info("reproceso %s… → %s", sha[:12], (r.get("estado_antes"), r.get("estado_despues"), r.get("codigo")))
@@ -309,6 +309,21 @@ def diag_chase_sha(sha: str):
     return json.loads(json.dumps(_c.resumen_diag(est, ok, det), default=str))
 
 
+@app.get("/diag/chase-releer/{sha}")
+def diag_chase_releer(sha: str):
+    """SIN ESCRIBIR: lo guardado (estado vigente) contra una relectura con el lector actual. Sólo conteos y sumas."""
+    if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):
+        raise HTTPException(400)
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("SELECT a.id, b.contenido FROM bancos.archivos a JOIN bancos.blobs b ON b.sha256=a.sha256 WHERE a.sha256=%s", (sha,))
+        r = cur.fetchone()
+        if not r:
+            raise HTTPException(404)
+        out = pipeline.comparar_relectura_chase(con, r["id"], bytes(r["contenido"]))
+        con.rollback()
+    return json.loads(json.dumps(out, default=str))
+
+
 @app.get("/diag/chase")
 def diag_chase_todos():
     """Todos los PDF guardados que son de Chase, leídos SIN ESCRIBIR: validación por archivo, la cadena de
@@ -343,7 +358,13 @@ def diag_chase_todos():
                          "pruebas_que_fallan": [p for p in det["pruebas"] if not p["ok"]]})
         if ok and est.empresa_ok:
             estados.append(est)
-    return json.loads(json.dumps({"ok": True, "parser_version": _c.PARSER_VERSION, "archivos": archivos,
+    with conexion() as con, con.cursor() as cur:   # lo GUARDADO (vigente), para leer de vuelta tras un reproceso
+        cur.execute(r"""SELECT e.parser_version, count(DISTINCT e.id) AS estados, count(m.id) AS movimientos,
+                               count(m.id) FILTER (WHERE m.descripcion ~ '[0-9]{20}') AS con_codigo_20
+                        FROM bancos.chase_estados_vigentes e LEFT JOIN bancos.chase_movimientos m ON m.estado_id=e.id
+                        GROUP BY 1 ORDER BY 1""")
+        guardado = cur.fetchall()
+    return json.loads(json.dumps({"ok": True, "parser_version": _c.PARSER_VERSION, "guardado_vigente": guardado, "archivos": archivos,
                                   "cadena": _c.cadena(estados), "cruce_pagos": _c.cruce_pagos(estados)}, default=str))
 
 

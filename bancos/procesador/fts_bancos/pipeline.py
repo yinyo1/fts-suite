@@ -183,7 +183,59 @@ def _cuenta_dict(c: Cuenta | None):
 REPROCESABLES = ("rechazado", "formato_no_soportado", "no_cuadra", "recibido")
 
 
-def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo, reglas: list[Regla]) -> dict:
+RE_CODIGO_MARGEN = re.compile(r"\d{20}")   # corrida de 20 dígitos: el código de control del margen derecho (fts-chats#23)
+
+
+def comparar_relectura_chase(con, archivo_id: int, contenido: bytes) -> dict:
+    """SIN ESCRIBIR. Compara el estado de Chase VIGENTE de un archivo contra una relectura con el lector actual.
+    Sólo devuelve conteos, sumas y banderas: ninguna descripción sale de aquí.
+    `solo_descripciones` es la condición para releer un estado ya validado: misma huella (fecha, sección, monto
+    y tarjeta de cada renglón), mismos saldos, mismo número de movimientos y mismas sumas por sección, y que
+    siga cuadrando al centavo. Lo único que puede cambiar es el texto de las descripciones."""
+    with con.cursor() as cur:
+        cur.execute("SELECT * FROM bancos.chase_estados_vigentes WHERE archivo_id=%s", (archivo_id,))
+        g = cur.fetchone()
+        movs = []
+        if g:
+            cur.execute("SELECT renglon, seccion, fecha, monto, tarjeta, descripcion FROM bancos.chase_movimientos WHERE estado_id=%s ORDER BY renglon",
+                        (g["id"],))
+            movs = cur.fetchall()
+    if not g:
+        return {"ok": False, "codigo": "SIN_ESTADO_GUARDADO", "solo_descripciones": False}
+    est = chase.parsear(contenido)
+    ok, _det = chase.validar(est)
+
+    def secciones(xs):
+        d: dict[str, list] = {}
+        for x in xs:
+            e = d.setdefault(x[0], [0, Decimal("0.00")])
+            e[0] += 1
+            e[1] += Decimal(str(x[1]))
+        return {k: [v[0], str(v[1])] for k, v in sorted(d.items())}
+
+    sec_g = secciones([(m["seccion"], m["monto"]) for m in movs])
+    sec_n = secciones([(x.seccion, x.monto) for x in est.movimientos])
+    renglones_iguales = len(movs) == len(est.movimientos) and all(
+        (m["renglon"], m["seccion"], m["fecha"], Decimal(str(m["monto"])), (m["tarjeta"] or None)) ==
+        (x.renglon, x.seccion, x.fecha, x.monto, (x.tarjeta or None)) for m, x in zip(movs, est.movimientos))
+    desc_n = [(x.descripcion[:500] or None) for x in est.movimientos]
+    cambiadas = sum(1 for m, d in zip(movs, desc_n) if (m["descripcion"] or None) != d)
+    h = chase.huella(est)
+    iguales = {
+        "producto": g["producto"] == est.producto, "cuenta": g["cuenta_mask"] == est.cuenta_mask, "ciclo": g["ciclo"] == est.ciclo,
+        "saldo_inicial": Decimal(str(g["saldo_inicial"])) == est.saldo_inicial, "saldo_final": Decimal(str(g["saldo_final"])) == est.saldo_final,
+        "num_movimientos": g["num_movimientos"] == len(est.movimientos) == len(movs), "huella": g["huella"] == h,
+        "por_seccion": sec_g == sec_n, "renglones": renglones_iguales, "cuadra": bool(ok)}
+    return {"ok": True, "archivo_id": archivo_id, "parser_guardado": g["parser_version"], "parser_relectura": est.parser_version,
+            "ciclo": est.ciclo, "producto": est.producto, "saldo_inicial": str(est.saldo_inicial), "saldo_final": str(est.saldo_final),
+            "movimientos": len(est.movimientos), "por_seccion": sec_n, "iguales": iguales,
+            "solo_descripciones": all(iguales.values()), "descripciones_cambiadas": cambiadas,
+            "con_codigo_20_guardado": sum(1 for m in movs if RE_CODIGO_MARGEN.search(m["descripcion"] or "")),
+            "con_codigo_20_relectura": sum(1 for d in desc_n if RE_CODIGO_MARGEN.search(d or ""))}
+
+
+def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo, reglas: list[Regla],
+                       releer: bool = False) -> dict:
     """Vuelve a leer un archivo YA GUARDADO, tomando sus bytes de bancos.blobs dentro del servidor.
 
     Existe porque mandar el PDF de vuelta por n8n como bytes lo corrompió (archivos 326 y 327 de la
@@ -205,6 +257,8 @@ def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo
     antes = fila["estado"]
     if fila["tipo_detectado"] == "zip":
         return {"ok": False, "codigo": "ES_ZIP", "mensaje": "un ZIP no se relee por sha: se relee cada pieza por el suyo", "estado": antes}
+    if releer:
+        return _releer_chase_validado(con, fila, contenido, corrida_id)
     if antes not in REPROCESABLES:
         return {"ok": True, "reprocesado": False, "estado_antes": antes, "estado_despues": antes,
                 "motivo": f"el archivo está '{antes}': sólo se releen los rechazados, sin lector o que no cuadran"}
@@ -214,6 +268,31 @@ def reprocesar_por_sha(con, sha: str, corrida_id: int | None, catalogo: Catalogo
     _guardar_avisos(con, corrida_id, item)
     evento(con, corrida_id, "info", "REPROCESO_POR_SHA", f"{antes} → {item.estado}", sha)
     return {"ok": True, "reprocesado": True, "estado_antes": antes, "estado_despues": item.estado, "item": item.dict()}
+
+
+def _releer_chase_validado(con, fila, contenido, corrida_id) -> dict:
+    """Relectura de un estado de Chase YA VALIDADO con el lector actual (fts-chats#23: el código del margen
+    pegado a descripciones). Candados, todos antes de escribir:
+      · sólo Chase y sólo validado; si ya hay estado con el lector actual, no hace nada;
+      · comparar_relectura_chase tiene que dar solo_descripciones (misma huella, saldos, renglones y sumas,
+        y cuadra al centavo). Si cambia cualquier otra cosa, no escribe y lo dice.
+    El estado anterior se queda en bancos.chase_estados (no se borra); el nuevo pasa a ser el vigente."""
+    antes = fila["estado"]
+    if not str(fila["tipo_detectado"] or "").startswith("chase") or antes != "validado":
+        return {"ok": False, "reprocesado": False, "codigo": "RELEER_SOLO_CHASE_VALIDADO", "estado_antes": antes, "estado_despues": antes,
+                "mensaje": "releer sólo aplica a estados de Chase ya validados"}
+    with con.cursor() as cur:
+        cur.execute("SELECT 1 FROM bancos.chase_estados WHERE archivo_id=%s AND parser_version=%s", (fila["id"], chase.PARSER_VERSION))
+        if cur.fetchone():
+            return {"ok": True, "reprocesado": False, "codigo": "YA_LEIDO_CON_LECTOR_ACTUAL", "estado_antes": antes, "estado_despues": antes}
+    cmp = comparar_relectura_chase(con, fila["id"], contenido)
+    if not cmp.get("solo_descripciones"):
+        return {"ok": False, "reprocesado": False, "codigo": "RELECTURA_CAMBIA_MAS_QUE_DESCRIPCIONES", "estado_antes": antes,
+                "estado_despues": antes, "comparacion": cmp}
+    item = _procesar_pdf_chase(con, fila, contenido, fila["nombre_original"], corrida_id)
+    evento(con, corrida_id, "info", "RELECTURA_CHASE", f"{antes} → {item.estado} ({cmp['descripciones_cambiadas']} descripciones)", fila["sha256"])
+    return {"ok": item.estado == "validado", "reprocesado": True, "estado_antes": antes, "estado_despues": item.estado,
+            "comparacion": cmp, "item": item.dict()}
 
 
 def es_estado_de_banco(texto: str) -> bool:

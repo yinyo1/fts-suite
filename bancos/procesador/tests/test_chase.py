@@ -85,6 +85,95 @@ def test_codigo_en_el_margen_a_la_altura_de_un_cargo_no_se_come_el_renglon():
     assert est.parser_version == "chase-1.0.1"
 
 
+def _con_lector_viejo(monkeypatch, pdf, nombre):
+    """Guarda el estado como lo dejó chase-1.0.0: sin filtro de margen y con esa versión en el estado."""
+    with monkeypatch.context() as m:
+        m.setattr(chase, "MARGEN_DERECHO_X", 10 ** 6)
+        it = _procesar(pdf, nombre)
+    _como_dueno("UPDATE bancos.chase_estados SET parser_version='chase-1.0.0' WHERE archivo_id=%s", it.archivo_id)
+    return it
+
+
+def _como_dueno(sql, *args):
+    """Escribe como el dueño de la base de prueba (el rol de la aplicación no puede corregir estados)."""
+    import os
+    import psycopg
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as c:
+        c.execute(sql, args)
+
+
+def test_releer_validado_solo_cambia_descripciones(base_limpia, monkeypatch):
+    """fts-chats#23: el código del margen en su propia línea quedó pegado a una descripción con chase-1.0.0.
+    La relectura con el lector actual sólo cambia esa descripción y deja el estado nuevo como vigente."""
+    e = F.cheques_base(codigo_margen_solo=("ATM & DEBIT CARD WITHDRAWALS", 1))
+    pdf = F.pdf_cheques(e)
+    it = _con_lector_viejo(monkeypatch, pdf, "releer.pdf")
+    assert it.estado == "validado"
+    sha = chase_sha = it.sha256
+    with conexion() as con:
+        cmp = pipeline.comparar_relectura_chase(con, it.archivo_id, pdf)
+    assert cmp["solo_descripciones"] and cmp["descripciones_cambiadas"] == 1
+    assert cmp["con_codigo_20_guardado"] == 1 and cmp["con_codigo_20_relectura"] == 0
+    n_arch = _uno("SELECT count(*) AS n FROM bancos.archivos")["n"]
+    # sin releer=True un validado no se toca
+    with conexion() as con:
+        r0 = pipeline.reprocesar_por_sha(con, sha, None, pipeline.catalogo_db(con), pipeline.reglas_db(con))
+    assert r0["reprocesado"] is False
+    with conexion() as con:
+        r = pipeline.reprocesar_por_sha(con, sha, None, pipeline.catalogo_db(con), pipeline.reglas_db(con), releer=True)
+        con.commit()
+    assert r["reprocesado"] and r["estado_despues"] == "validado"
+    v = _uno("""SELECT e.parser_version, e.huella, (SELECT count(*) FROM bancos.chase_movimientos m WHERE m.estado_id=e.id
+                AND m.descripcion ~ '[0-9]{20}') AS con_codigo FROM bancos.chase_estados_vigentes e WHERE e.archivo_id=%s""", it.archivo_id)
+    assert v["parser_version"] == chase.PARSER_VERSION and v["con_codigo"] == 0
+    assert _uno("SELECT count(*) AS n FROM bancos.chase_estados WHERE archivo_id=%s", it.archivo_id)["n"] == 2   # el anterior se queda
+    assert _uno("SELECT count(*) AS n FROM bancos.archivos")["n"] == n_arch
+    assert _uno("SELECT estado FROM bancos.archivos WHERE id=%s", it.archivo_id)["estado"] == "validado"
+    # una segunda vez no hace nada
+    with conexion() as con:
+        r2 = pipeline.reprocesar_por_sha(con, sha, None, pipeline.catalogo_db(con), pipeline.reglas_db(con), releer=True)
+    assert r2["codigo"] == "YA_LEIDO_CON_LECTOR_ACTUAL"
+
+
+
+def test_endpoints_de_relectura(base_limpia, monkeypatch):
+    """El diagnóstico no escribe ni muestra descripciones; el POST con releer=true hace la relectura."""
+    pdf = F.pdf_cheques(F.cheques_base(codigo_margen_solo=("ATM & DEBIT CARD WITHDRAWALS", 1)))
+    it = _con_lector_viejo(monkeypatch, pdf, "endpoint.pdf")
+    from fts_bancos.app import app
+    c = TestClient(app)
+    antes = _uno("SELECT (SELECT count(*) FROM bancos.archivos) AS a, (SELECT count(*) FROM bancos.chase_estados) AS e")
+    d = c.get(f"/diag/chase-releer/{it.sha256}").json()
+    assert d["solo_descripciones"] and d["descripciones_cambiadas"] == 1
+    assert "Comercio" not in str(d) and "Pago" not in str(d)                       # ninguna descripción sale
+    assert _uno("SELECT (SELECT count(*) FROM bancos.archivos) AS a, (SELECT count(*) FROM bancos.chase_estados) AS e") == antes
+    assert c.get("/diag/chase").json()["guardado_vigente"] == [{"parser_version": "chase-1.0.0", "estados": 1, "movimientos": 8, "con_codigo_20": 1}]
+    assert c.post(f"/reprocesar/{it.sha256}").json()["reprocesado"] is False         # sin releer=true no toca un validado
+    r = c.post(f"/reprocesar/{it.sha256}?releer=true").json()
+    assert r["reprocesado"] and r["estado_despues"] == "validado", r
+    assert c.get("/diag/chase").json()["guardado_vigente"] == [{"parser_version": chase.PARSER_VERSION, "estados": 1, "movimientos": 8, "con_codigo_20": 0}]
+
+
+def test_releer_no_escribe_si_cambia_algo_mas(base_limpia, monkeypatch):
+    e = F.cheques_base(codigo_margen_solo=("ATM & DEBIT CARD WITHDRAWALS", 1))
+    pdf = F.pdf_cheques(e)
+    it = _con_lector_viejo(monkeypatch, pdf, "releer2.pdf")
+    _como_dueno("UPDATE bancos.chase_estados SET saldo_final = saldo_final + 1 WHERE archivo_id=%s", it.archivo_id)   # ya no coincide
+    with conexion() as con:
+        r = pipeline.reprocesar_por_sha(con, it.sha256, None, pipeline.catalogo_db(con), pipeline.reglas_db(con), releer=True)
+        con.commit()
+    assert r["codigo"] == "RELECTURA_CAMBIA_MAS_QUE_DESCRIPCIONES" and r["comparacion"]["iguales"]["saldo_final"] is False
+    assert _uno("SELECT count(*) AS n FROM bancos.chase_estados WHERE archivo_id=%s", it.archivo_id)["n"] == 1
+
+
+def test_releer_solo_aplica_a_chase_validado(base_limpia):
+    it = _procesar(F.pdf_cheques(F.cheques_base(sin_bloque="FEES")), "nocuadra.pdf")
+    assert it.estado == "no_cuadra"
+    with conexion() as con:
+        r = pipeline.reprocesar_por_sha(con, it.sha256, None, pipeline.catalogo_db(con), pipeline.reglas_db(con), releer=True)
+    assert r["codigo"] == "RELEER_SOLO_CHASE_VALIDADO"
+
+
 def test_cheques_total_de_seccion_distinto_no_cuadra():
     e = F.cheques_base(total_impreso_extra={"ELECTRONIC WITHDRAWALS": Decimal("0.01")})
     ok, det = chase.validar(chase.parsear(F.pdf_cheques(e)))
