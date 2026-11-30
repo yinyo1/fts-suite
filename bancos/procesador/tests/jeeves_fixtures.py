@@ -19,8 +19,9 @@ EMPRESA = "Servicios FTS SA de CV"
 # los renglones son inventados y suman exactamente cada partida.
 RESUMEN_AGO = {
     "Previous Balance": Decimal("-21014.03"), "Payments": Decimal("-168574.45"), "Cashback": Decimal("0.00"),
-    "New Charges": Decimal("187937.92"), "Late Payment Penalty": Decimal("0.00"), "Jeeves Pay Fee": Decimal("0.00"),
-    "Adjustment": Decimal("296.52"), "Amount Due": Decimal("-1354.04"),
+    # 1.2.0 (fts-chats#15): el cargo de Jeeves (150.00) va en el Ajuste, no en New Charges, como en los PDF reales
+    "New Charges": Decimal("187787.92"), "Late Payment Penalty": Decimal("0.00"), "Jeeves Pay Fee": Decimal("0.00"),
+    "Adjustment": Decimal("446.52"), "Amount Due": Decimal("-1354.04"),
 }
 
 
@@ -34,7 +35,7 @@ def _consumos_ago() -> list[tuple]:
         ("Aug 09, 2026 18:20", "Usuario Dos", "Ferreteria Prueba", "4666", Decimal("-860.98"), None),
         ("Aug 15, 2026 08:00", "Jeeves", "Jeeves Debit - Cargo por usuario extra", "6831", Decimal("150.00"), None),
     ]
-    resto = RESUMEN_AGO["New Charges"] - sum(f[4] for f in filas)
+    resto = RESUMEN_AGO["New Charges"] - sum(f[4] for f in filas if not f[2].startswith("Jeeves Debit"))
     # el resto se reparte en 40 consumos iguales + el residuo en el último, para tener varias páginas
     n = 40
     base = (resto / n).quantize(Decimal("0.01"))
@@ -196,9 +197,12 @@ def _m_es(v: Decimal) -> str:
     return f"({s})" if v < 0 else s
 
 
-def resumen_es_ago(ajuste=Decimal("0.00")) -> dict:
+def resumen_es_ago(ajuste=Decimal("0.00"), extra_cargos=Decimal("0.00")) -> dict:
+    """Como en los PDF reales: el «Ajuste» es la suma de los cargos de Jeeves (aquí 150.00). 'ajuste' es lo que el
+    resumen trae ADEMÁS de esos cargos (y que ningún renglón explica); 'extra_cargos', consumos añadidos al detalle."""
     r = {"previous_balance": Decimal("-21014.03"), "payments": Decimal("-168574.45"), "cashback": Decimal("0.00"),
-         "new_charges": Decimal("187937.92"), "late_fee": Decimal("0.00"), "pay_fee": Decimal("0.00"), "adjustment": ajuste}
+         "new_charges": Decimal("187787.92") + extra_cargos, "late_fee": Decimal("0.00"), "pay_fee": Decimal("0.00"),
+         "adjustment": Decimal("150.00") + ajuste}
     r["amount_due"] = sum(r.values(), Decimal("0"))
     return r
 
