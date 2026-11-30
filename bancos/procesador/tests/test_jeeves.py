@@ -189,3 +189,74 @@ def test_reportes_con_jeeves_no_truenan(base_limpia):
         assert reportes.leeme_md(con, "2026-09-29")
         assert reportes.html_estados(con, "2026-09-29")
         assert reportes.csv_bytes(reportes.filas_base(con))
+
+
+# ── Formato REAL en español (fts-chats#15): mismo acomodo que los PDF de septiembre y octubre 2026 ──
+def test_es_a_formato_real_v1_verde(base_limpia):
+    _, items, _ = correr({"SERVICIOS_FTS_SA_DE_CV_SERVICIOS_FTS_SA_DE_CV_2026-08.pdf": J.pdf_jeeves_es()})
+    it = items["SERVICIOS_FTS_SA_DE_CV_SERVICIOS_FTS_SA_DE_CV_2026-08.pdf"][0]
+    assert it["estado"] == "validado" and it["tipo"] == "jeeves", it
+    assert it["periodo"] == "2026-08" and it["nombre_destino"] == "Jeeves_Tarjeta-MXN_Servicios-FTS_2026-08.pdf"
+    c = q("SELECT * FROM bancos.v_jeeves_ciclos")[0]
+    assert c["v1_ok"] and c["amount_due"] == J.resumen_es_ago()["amount_due"]
+    assert c["statement_date"] == date(2026, 9, 1)
+    tipos = {r["tipo"]: r["n"] for r in q("SELECT tipo, count(*) AS n FROM bancos.v_jeeves_movimientos_pdf GROUP BY tipo")}
+    assert tipos["pago"] == 1 and tipos["cargo_jeeves"] == 1 and tipos["devolucion"] == 1
+    assert sum(tipos.values()) == len(J.renglones_es_ago())
+
+
+def test_es_b_renglon_faltante_no_cuadra(base_limpia):
+    faltante = J.renglones_es_ago()[10]
+    _, items, _ = correr({"oct.pdf": J.pdf_jeeves_es(renglones=J.renglones_es_ago(quitar=10))})
+    it = items["oct.pdf"][0]
+    assert it["estado"] == "no_cuadra", it
+    assert f"(diferencia {-faltante[4]})" in it["motivo"], it["motivo"]
+    assert not q("SELECT 1 FROM bancos.v_jeeves_ciclos")
+
+
+def test_es_c_ajuste_sin_renglon_no_cuadra_con_el_monto(base_limpia):
+    """El resumen real trae 'Ajuste' y el detalle no trae ningún renglón rotulado así. Hasta saber qué
+    renglones lo explican, el ciclo NO se valida: queda no_cuadra y el motivo dice cuánto."""
+    aj = Decimal("296.52")
+    _, items, _ = correr({"ajuste.pdf": J.pdf_jeeves_es(resumen=J.resumen_es_ago(ajuste=aj))})
+    it = items["ajuste.pdf"][0]
+    assert it["estado"] == "no_cuadra", it
+    assert "adjustment" in it["motivo"] and f"(diferencia {-aj})" in it["motivo"], it["motivo"]
+    assert not q("SELECT 1 FROM bancos.v_jeeves_ciclos")
+
+
+def test_es_d_lector_sin_base():
+    """El lector solo, sobre el formato real: periodo del renglón de abajo, fecha del estado, resumen con
+    los rótulos en español (sin tomar el «Monto adeudado» de arriba ni el «Pagar MXN» de abajo)."""
+    est = jeeves.parsear(J.pdf_jeeves_es())
+    assert (est.periodo_inicio, est.periodo_fin, est.statement_date) == (date(2026, 8, 1), date(2026, 8, 31), date(2026, 9, 1))
+    assert est.resumen == J.resumen_es_ago()
+    assert any("UTC" in a for a in est.avisos)
+    ok, d = jeeves.v1(est)
+    assert ok and d["diferencia"] == "0.00", d
+    pago = [r for r in est.renglones if r.tipo == "pago"][0]
+    assert pago.monto_mxn == Decimal("-168574.45") and pago.fecha == date(2026, 8, 31)
+    con_tarjeta = [r for r in est.renglones if r.tipo == "consumo"]
+    assert all(r.tarjeta in {"4548", "4666", "6831", "1242"} for r in con_tarjeta)
+    assert all(r.usuario.startswith("Usuario") for r in con_tarjeta), [r.usuario for r in con_tarjeta][:5]
+
+
+def test_es_e_diag_jeeves_no_escribe(base_limpia):
+    """/diag/jeeves/{sha}: lee con el lector nuevo un PDF ya guardado y devuelve V1 por partida, sin escribir."""
+    import hashlib
+    from fastapi.testclient import TestClient
+    from fts_bancos.app import app
+    pdf = J.pdf_jeeves_es(resumen=J.resumen_es_ago(ajuste=Decimal("296.52")))
+    sha = hashlib.sha256(pdf).hexdigest()
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("INSERT INTO bancos.blobs (sha256, bytes, contenido) VALUES (%s, %s, %s)", (sha, len(pdf), pdf))
+        cur.execute("SELECT count(*) AS n FROM bancos.archivos")
+        antes = cur.fetchone()["n"]
+    r = TestClient(app).get(f"/diag/jeeves/{sha}").json()
+    assert r["ok"] and r["ciclo"] == "2026-08" and r["v1_ok"] is False
+    assert r["v1"]["partidas"]["adjustment"]["diferencia"] == "-296.52"
+    assert r["por_tipo"]["pago"]["n"] == 1 and r["renglones"] == len(J.renglones_es_ago())
+    assert "Usuario" not in json.dumps(r) and "Ferreteria" not in json.dumps(r)   # ni usuarios ni comercios
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("SELECT count(*) AS n FROM bancos.archivos")
+        assert cur.fetchone()["n"] == antes

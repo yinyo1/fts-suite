@@ -8,6 +8,13 @@ Jeeves Pay Fee, Adjustment, Amount Due), en MXN, negativos entre paréntesis. P�
 con DATE (con hora), USER, MERCHANT, ACCOUNT (últimos 4), AMOUNT (MXN) y, en consumos en
 dólares, el monto en USD.
 
+Formato REAL (medido el 30-nov-2026 sobre los PDF de septiembre y octubre 2026, fts-chats#15): el
+estado viene EN ESPAÑOL. «Período del Estado de Cuenta» con las fechas en el renglón de abajo
+(«01 oct 2026 - 31 oct 2026»), «Detalle de Saldo» con Saldo Anterior, Pagos, Cashback, Nuevos Cargos,
+Penalidad por Pago Tardío, Comisión Jeeves Pay, Ajuste y Monto Adeudado; detalle con FECHA, USUARIO,
+COMERCIO, CUENTA y MONTO (MXN), y cada movimiento ocupa TRES renglones (fecha y comercio, usuario y
+monto, hora y ciudad). Las fechas del PDF están en UTC. Los rótulos en inglés se siguen leyendo.
+
 El lector no depende de un acomodo fijo: busca el encabezado de columnas por palabra y asigna
 cada palabra a la columna cuyo encabezado le queda más cerca. Si la lectura sale mal, V1 no
 cuadra y el ciclo queda 'no_cuadra': nunca se valida un ciclo mal leído.
@@ -26,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-PARSER_VERSION = "jeeves-1.0.0"
+PARSER_VERSION = "jeeves-1.1.0"   # 1.1.0: el estado de cuenta real viene en español (fts-chats#15)
 CSV_VERSION = "jeeves-csv-1.0.0"
 TZ_MTY = timedelta(hours=-6)          # Monterrey: UTC-6 sin horario de verano desde 2022
 
@@ -39,13 +46,13 @@ MESES_LARGOS = {"enero": 1, "january": 1, "febrero": 2, "february": 2, "marzo": 
 # Renglones del "Balance Detail" → llave interna (el orden importa: 'Late Payment Penalty' antes que 'Payments')
 RESUMEN = [
     ("previous_balance", r"previous\s+balance|saldo\s+anterior"),
-    ("late_fee", r"late\s+payment(\s+penalty)?|penalizaci[oó]n"),
-    ("pay_fee", r"jeeves\s+pay\s+fee"),
+    ("late_fee", r"late\s+payment(\s+penalty)?|penalizaci[oó]n|penalidad(\s+por\s+pago\s+tard[ií]o)?"),
+    ("pay_fee", r"jeeves\s+pay\s+fee|comisi[oó]n\s+jeeves\s+pay"),
     ("payments", r"payments?|pagos?"),
     ("cashback", r"cash\s*back"),
     ("new_charges", r"new\s+charges|nuevos\s+cargos"),
     ("adjustment", r"adjustments?|ajustes?"),
-    ("amount_due", r"amount\s+due|saldo\s+a\s+pagar|total\s+a\s+pagar"),
+    ("amount_due", r"amount\s+due|monto\s+adeudado|saldo\s+a\s+pagar|total\s+a\s+pagar"),
 ]
 SUMANDOS = ["previous_balance", "payments", "cashback", "new_charges", "late_fee", "pay_fee", "adjustment"]
 # qué renglones de detalle explican cada partida del resumen (V1, segunda parte)
@@ -145,14 +152,20 @@ def hora_de(s: str) -> tuple[int, int] | None:
     return (h, mi) if h < 24 and mi < 60 else None
 
 
+RE_PERIODO = r"statement\s+period|per[ií]odo\s+del\s+estado"
+RE_FECHA_ESTADO = r"statement\s+date|fecha\s+del\s+estado"
+RE_DETALLE_SALDO = r"balance\s+detail|detalle\s+de\s+saldo"
+
+
 def periodo_de(texto: str) -> tuple[date, date] | None:
-    """Statement Period: el par (inicio, fin) que da un ciclo de 25 a 35 días."""
-    m = re.search(r"statement\s+period[^\n]*", texto, re.I)
+    """Statement Period / Período del Estado de Cuenta: el par (inicio, fin) que da un ciclo de 25 a 35 días.
+
+    En el PDF real el rótulo va en dos renglones («Período del Estado de» / «Cuenta:») y las fechas en el
+    tercero, con texto de la columna izquierda en medio: por eso se lee una ventana después del rótulo."""
+    m = re.search(RE_PERIODO, texto, re.I)
     if not m:
         return None
-    linea = m.group(0)
-    sig = texto[m.end():m.end() + 80].split("\n")[0] if not re.search(r"\d", linea[16:]) else ""
-    fechas = _fechas_posibles(linea + " " + sig)
+    fechas = _fechas_posibles(texto[m.start():m.end() + 300])
     mejores = [(a, b) for a in fechas for b in fechas if 25 <= (b - a).days <= 35]
     if not mejores:
         return None
@@ -160,10 +173,10 @@ def periodo_de(texto: str) -> tuple[date, date] | None:
 
 
 def statement_date_de(texto: str, fin: date | None) -> date | None:
-    m = re.search(r"statement\s+date[^\n]*", texto, re.I)
+    m = re.search(RE_FECHA_ESTADO, texto, re.I)
     if not m:
         return None
-    fs = _fechas_posibles(m.group(0) + " " + texto[m.end():m.end() + 60].split("\n")[0])
+    fs = _fechas_posibles(texto[m.start():m.end() + 200])
     if fin:
         fs = [f for f in fs if 0 <= (f - fin).days <= 20] or fs
     return fs[0] if fs else None
@@ -172,7 +185,7 @@ def statement_date_de(texto: str, fin: date | None) -> date | None:
 # ── detección ──
 def es_pdf_jeeves(texto: str) -> bool:
     t = texto or ""
-    return bool(re.search(r"statement\s+period", t, re.I) and re.search(r"balance\s+detail", t, re.I)
+    return bool(re.search(RE_PERIODO, t, re.I) and re.search(RE_DETALLE_SALDO, t, re.I)
                 and re.search(r"tryjeeves|jeeves", t, re.I))
 
 
@@ -270,9 +283,9 @@ def tipo_renglon(texto: str, monto: Decimal) -> str:
     t = sin_acentos(texto or "").lower()
     if re.search(r"jeeves\s+debit|cargo\s+por\s+usuario", t):
         return "cargo_jeeves"
-    if re.search(r"jeeves\s+pay\s+fee", t):
+    if re.search(r"jeeves\s+pay\s+fee|comision\s+jeeves\s+pay", t):
         return "pay_fee"
-    if re.search(r"late\s+payment|penalty|recargo", t):
+    if re.search(r"late\s+payment|penalty|recargo|penalidad", t):
         return "recargo"
     if re.search(r"cash\s*back", t):
         return "cashback"
@@ -294,24 +307,53 @@ def _lineas(words, tol=3.0):
 
 
 COLS = ["date", "user", "merchant", "account", "amount"]
+# rótulo del encabezado → columna (el PDF real viene en español)
+SINONIMOS = {"date": "date", "fecha": "date", "user": "user", "usuario": "user", "merchant": "merchant",
+             "comercio": "merchant", "account": "account", "cuenta": "account", "amount": "amount", "monto": "amount"}
 
 
 def _anclas(linea) -> dict | None:
-    txt = [sin_acentos(w["text"]).lower().strip(":") for w in linea]
-    if not ("date" in txt and "merchant" in txt and any(t.startswith("amount") for t in txt)):
-        return None
+    """Encabezado de la tabla de detalle. 'linea' puede ser un bloque de varios renglones: en el PDF real
+    MONTO va 5 puntos arriba de FECHA/USUARIO/COMERCIO/CUENTA y «(MXN)» abajo."""
     a = {}
-    for w, t in zip(linea, txt):
-        for c in COLS:
-            if c not in a and (t == c or (c == "amount" and t.startswith("amount"))):
-                a[c] = w
+    for w in linea:
+        t = sin_acentos(w["text"]).lower().strip(":")
+        c = SINONIMOS.get(t) or ("amount" if t.startswith("amount") else None)
+        if c and c not in a:
+            a[c] = w
     return a if {"date", "merchant", "amount"} <= set(a) else None
 
 
 def _columna(w, anclas) -> str:
-    cx = (w["x0"] + w["x1"]) / 2
-    return min(anclas, key=lambda c: abs(((anclas[c]["x0"] + anclas[c]["x1"]) / 2) - cx) if c != "amount"
-               else min(abs(anclas[c]["x1"] - w["x1"]), abs(((anclas[c]["x0"] + anclas[c]["x1"]) / 2) - cx)))
+    """Las columnas de texto van alineadas a la izquierda y el monto a la derecha. Una palabra es de la
+    columna cuyo rótulo empieza más cerca a su izquierda; el monto, si su borde derecho cae en el del rótulo
+    MONTO. (Antes se comparaban centros, y en el PDF real un apellido largo de USUARIO quedaba a medio
+    punto de irse a COMERCIO.)"""
+    am = anclas["amount"]
+    if w["x1"] >= am["x0"] - 12:
+        return "amount"
+    izq = [c for c in anclas if c != "amount" and anclas[c]["x0"] <= w["x0"] + 4]
+    if not izq:
+        return min((c for c in anclas if c != "amount"), key=lambda c: anclas[c]["x0"])
+    return max(izq, key=lambda c: anclas[c]["x0"])
+
+
+GAP_BLOQUE = 12.0     # puntos. Dentro de un movimiento del PDF real los renglones van a 4-5 pt; entre movimientos, 35-49.
+
+
+def _bloques(lineas) -> list[list[dict]]:
+    """Agrupa renglones contiguos (separación <= GAP_BLOQUE) en un bloque: un movimiento del PDF real son
+    tres renglones. En un acomodo de un renglón por movimiento, cada renglón queda en su propio bloque."""
+    out: list[list[dict]] = []
+    ultimo = None
+    for ln in lineas:
+        top = min(w["top"] for w in ln)
+        if out and ultimo is not None and top - ultimo <= GAP_BLOQUE:
+            out[-1].extend(ln)
+        else:
+            out.append(list(ln))
+        ultimo = max(w["top"] for w in ln)
+    return [sorted(b, key=lambda w: (round(w["top"]), w["x0"])) for b in out]
 
 
 def _fin_detalle(texto: str) -> bool:
@@ -330,11 +372,11 @@ def parsear(contenido: bytes) -> EstadoJeeves:
         t1 = "\n".join(textos[:2])
         per = periodo_de(t1)
         if not per:
-            raise ErrorJeeves("SIN_PERIODO", "no se encontró el 'Statement Period' en la página 1")
+            raise ErrorJeeves("SIN_PERIODO", "no se encontró el 'Período del Estado de Cuenta' (Statement Period) en la página 1")
         inicio, fin = per
         orden = _orden_dm(t1, inicio)
         resumen: dict[str, Decimal] = {}
-        bloque = t1[re.search(r"balance\s+detail", t1, re.I).start():] if re.search(r"balance\s+detail", t1, re.I) else t1
+        bloque = t1[re.search(RE_DETALLE_SALDO, t1, re.I).start():] if re.search(RE_DETALLE_SALDO, t1, re.I) else t1
         for linea in bloque.split("\n"):
             for clave, patron in RESUMEN:
                 if clave in resumen:
@@ -348,13 +390,13 @@ def parsear(contenido: bytes) -> EstadoJeeves:
                 break
         faltan = [k for k in ("previous_balance", "new_charges", "amount_due") if k not in resumen]
         if faltan:
-            raise ErrorJeeves("RESUMEN_INCOMPLETO", "el 'Balance Detail' no trae: " + ", ".join(faltan))
+            raise ErrorJeeves("RESUMEN_INCOMPLETO", "el 'Detalle de Saldo' (Balance Detail) no trae: " + ", ".join(faltan))
         for k in SUMANDOS:
             resumen.setdefault(k, Decimal("0"))
         bm = re.search(r"billing\s+method\s*:?\s*([^\n]+)", t1, re.I)
         renglones: list[Renglon] = []
         for ip, pag in enumerate(paginas, start=1):
-            lineas = _lineas(pag.extract_words(keep_blank_chars=False, use_text_flow=False))
+            lineas = _bloques(_lineas(pag.extract_words(keep_blank_chars=False, use_text_flow=False)))
             anclas = None
             for ln in lineas:
                 if anclas is None:
@@ -367,8 +409,15 @@ def parsear(contenido: bytes) -> EstadoJeeves:
                     anclas = _anclas(ln)
                     continue
                 celdas: dict[str, list[str]] = {c: [] for c in COLS}
+                top_monto = None
                 for w in ln:
-                    celdas[_columna(w, anclas)].append(w["text"])
+                    col = _columna(w, anclas)
+                    if col == "amount":
+                        # en un bloque de varios renglones, un «USD» de abajo no se pega al monto de arriba
+                        if top_monto is not None and abs(w["top"] - top_monto) > 2:
+                            celdas["amount"].append(";")
+                        top_monto = w["top"]
+                    celdas[col].append(w["text"])
                 txt_fecha = " ".join(celdas["date"])
                 f = fecha_con_orden(txt_fecha, orden) if re.search(r"\d", txt_fecha) else None
                 montos = [(dinero(x), x) for x in _tokens_dinero(" ".join(celdas["amount"]))]
@@ -397,7 +446,10 @@ def parsear(contenido: bytes) -> EstadoJeeves:
                     r.texto += " " + texto
         for r in renglones:
             r.tipo = tipo_renglon(f"{r.comercio} {r.usuario}", r.monto_mxn)
-        return EstadoJeeves(statement_date=statement_date_de(t1, fin), periodo_inicio=inicio, periodo_fin=fin,
+        avisos = []
+        if re.search(r"todas\s+las\s+fechas\s+en\s+utc|all\s+dates\s+(are\s+)?in\s+utc", t1, re.I):
+            avisos.append("las fechas del detalle vienen en UTC (así las imprime el PDF)")
+        return EstadoJeeves(avisos=avisos, statement_date=statement_date_de(t1, fin), periodo_inicio=inicio, periodo_fin=fin,
                             billing_method=bm.group(1).strip()[:80] if bm else None, razon_social_fts=razon_social_fts("\n".join(textos)),
                             resumen=resumen, renglones=renglones, paginas=len(paginas))
 
