@@ -65,7 +65,9 @@ Un estado queda **validado** sólo si pasa las tres, al centavo, sin tolerancias
 `GET /leeme.md` · `POST /cotejo` · `POST /verificar/idempotencia` · `GET /resumen` · `GET /aceptacion` ·
 `POST /procesar-raw` (`solo_estados=1` para carpetas revueltas, `reprocesar=1` sólo para el árbol de originales) ·
 `GET /reporte-estados.html` (privado: totales por cuenta y mes con archivo y página) · `GET /archivos` ·
-`GET /diag/estructura/{sha}` (acomodo de un PDF con **todos los dígitos cambiados por 9**, para calibrar sin ver cifras)
+`GET /diag/estructura/{sha}` (acomodo de un PDF con **todos los dígitos cambiados por 9**, para calibrar sin ver cifras) ·
+`GET /diag/jeeves/{sha}` · `GET /diag/chase/{sha}` y `GET /diag/chase` (lector de Chase **sin escribir**: validación por archivo, cadena V3 y cruce de pagos) ·
+`POST /reprocesar/{sha}` (relee un archivo **desde `bancos.blobs`, dentro del servidor**: el PDF no viaja por HTTP; sólo relee rechazados, sin lector o que no cuadran; no crea renglones en `archivos`)
 
 **Reproceso.** Un estado se guarda por `(archivo, parser_version)`. Si el parser cambia, el inventario de
 originales (`reprocesar=1`) crea un estado nuevo y el viejo se queda como historia. **Todo lo que se lee pasa
@@ -95,4 +97,8 @@ Necesitan un Postgres local (cada prueba crea y tira su base aplicando la migrac
   - **El «Ajuste» (1.2.0, medido sobre los PDF reales de septiembre y octubre): es la suma de los renglones «Jeeves Debit - …»** (cargos de la plataforma), al centavo en los dos. V1 los cuenta en el Ajuste, no en Nuevos Cargos; un Ajuste que esos renglones no expliquen deja el ciclo `no_cuadra` con el monto. Y un renglón es «pago» sólo si es **negativo** y trae el rótulo de pago de Jeeves (`Payment`, `MXN Paid`): la palabra «pago» en el nombre de un comercio no basta. `GET /diag/jeeves/{sha}` corre el lector sobre un PDF ya guardado y devuelve V1 por partida, **sin escribir**.
   - CSV: una fila por Unique ID y versión (`jeeves_transacciones`); si cambia entre descargas se guarda la nueva y la anterior deja de ser vigente (vista `v_jeeves_transacciones`). Las ligas de comprobantes nunca salen por una vista.
   - Validación al cerrar cada corrida (`jeeves_validaciones`, la última por ciclo y prueba es la vigente): **V1** resumen = Amount Due al centavo y los renglones explican New Charges, Payments y Adjustment · **V2** CSV contra PDF por tipo, con Posted At en hora de Monterrey · **V3** Amount Due del ciclo anterior = Previous Balance · **V4** cada pago a Jeeves con su cargo en BBVA (mismo monto, ±3 días) y viceversa.
+- **Chase** (FTS Full Technology Systems LLC, **otra empresa**, en USD; fts-chats#23): parser `chase-1.0.0` en `fts_bancos/chase.py`, cheques y tarjeta (estado general de la cuenta).
+  - Se reconoce por contenido («CHECKING SUMMARY» / «Opening/Closing Date» + Chase). Se guarda **aparte**: `bancos.chase_estados` y `bancos.chase_movimientos` (migración `bancos_0014`), con `archivos.empresa`. Ninguna vista de Servicios FTS (Data Bancos, estado de resultados, cotejo) lee esas tablas.
+  - Valida al centavo: **V1** saldo inicial + movimientos = saldo final · **V2** cada partida del resumen = suma de su sección, número de movimientos, total impreso, saldo diario y subtotales por tarjeta · **V3** en `v_chase_cadena`. El cruce de pagos tarjeta↔cheques (`v_chase_cruce_pagos`) es verificación, no bloquea.
+  - Un estado de un banco sin lector queda «recibido, todavía no hay lector de este banco» (código `BANCO_SIN_LECTOR`), no «no es un estado de cuenta».
 - **Payana**: sin parser todavía. Se reconoce por contenido (la palabra Payana en el PDF o en la hoja) y se acomoda en `Payana/` como «recibido, sin parser». El parser se escribe con el primer ejemplo real (ver #352).

@@ -53,6 +53,9 @@ const MOTIVOS = {
   SOSPECHOSO: ['el archivo trae texto que no corresponde a un estado de cuenta', 'Revisen de dónde salió. Si es un estado legítimo, descárguenlo otra vez del portal.'],
   FORMATO_NO_SOPORTADO: ['el sistema todavía no lee ese formato', 'No hay que hacer nada: quedó guardado y se valida cuando exista el lector de ese formato.'],
   OTRO_BANCO: ['es un estado de un banco que no es BBVA', 'Quedó guardado aparte. Si no es de FTS, no hay que hacer nada.'],
+  // fts-chats#23: un estado de un banco sin lector NO es «no es un estado de cuenta»
+  BANCO_SIN_LECTOR: ['recibido, todavía no hay lector de este banco', 'No hay que hacer nada: quedó guardado y se lee cuando exista el lector de este banco.'],
+  CHASE_SIN_MIGRACION: ['recibido, todavía no hay lector de este banco', 'No hay que hacer nada: quedó guardado y se lee en cuanto se active el lector.'],
   ARCHIVO_DEMASIADO_GRANDE: ['el archivo es demasiado grande', 'Súbanlo partido en varios ZIP o como PDFs sueltos.'],
   ZIP: ['un archivo dentro del ZIP no se pudo abrir de forma segura', 'Extraigan ese archivo y súbanlo suelto; si no es un estado de cuenta, no hay que hacer nada.'],
   MARCADOR: ['no se pudo leer el estado (le falta una parte que el sistema busca)', 'Revisen que sea el PDF original del portal BBVA, no una impresión parcial. Si lo es, avisen a Esteban: el formato cambió.'],
