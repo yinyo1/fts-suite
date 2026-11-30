@@ -64,6 +64,27 @@ def test_cheques_falta_un_renglon_no_cuadra_con_la_diferencia():
     assert "número" in det["texto"]
 
 
+def test_codigo_en_el_margen_a_la_altura_de_un_cargo_no_se_come_el_renglon():
+    """fts-chats#23: un código de control de 20 dígitos impreso en el margen derecho (x0 = 601) cayó
+    en la misma línea que un cargo; el monto dejó de ser la última palabra y el lector se saltó el
+    renglón (cheques 2025-08, 2025-11 y 2026-02, diferencias 14.86, 16.92 y 68.68)."""
+    from fts_bancos.bbva import _lineas
+    from fts_bancos.bbva import abrir_pdf
+    e = F.cheques_base(codigo_margen=("ATM & DEBIT CARD WITHDRAWALS", 1))
+    pdf = F.pdf_cheques(e)
+    # el caso de verdad ocurre: el código sale en el mismo renglón que el cargo, como última palabra
+    with abrir_pdf(pdf) as doc:
+        renglon = next(l for p in doc.pages for l in _lineas(p) if any("Pago" in w.texto for w in l))
+    assert renglon[-1].texto == "10000000000000000001" and renglon[-1].x0 >= chase.MARGEN_DERECHO_X
+    est = chase.parsear(pdf)
+    ok, det = chase.validar(est)
+    assert ok, det["texto"]
+    assert len(est.movimientos) == 8
+    pago = next(x for x in est.movimientos if "Pago Comercio" in x.descripcion)
+    assert pago.monto == Decimal("-75.25") and "10000000000000000001" not in pago.descripcion
+    assert est.parser_version == "chase-1.0.1"
+
+
 def test_cheques_total_de_seccion_distinto_no_cuadra():
     e = F.cheques_base(total_impreso_extra={"ELECTRONIC WITHDRAWALS": Decimal("0.01")})
     ok, det = chase.validar(chase.parsear(F.pdf_cheques(e)))

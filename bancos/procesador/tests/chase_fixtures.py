@@ -84,6 +84,7 @@ class Cheques:
     partir_en_pagina: int = 8                             # renglones por página antes de seguir en la siguiente
     cifrar: bool = False
     saldo_diario: bool = True
+    codigo_margen: tuple[str, int] | None = None          # (título, índice): código de control en el margen derecho, a la altura de ese renglón
 
 
 SIGNO = {"DEPOSITS AND ADDITIONS": 1, "ATM & DEBIT CARD WITHDRAWALS": -1, "ELECTRONIC WITHDRAWALS": -1, "FEES": -1}
@@ -142,7 +143,8 @@ def pdf_cheques(e: Cheques) -> bytes:
                 h.pagina(); encabezado(); top = 90
                 h.renglon(top, (30, f"*start*{b}")); top += 12
                 h.renglon(top, (36, "DATE"), (84, "DESCRIPTION"), (502, "AMOUNT")); top += 12
-            h.renglon(top, (34, f"{x.dia[0]:02d}/{x.dia[1]:02d}"), *_palabras(84, x.texto), (492, m(x.monto, pesos=(i == 0))))
+            margen = [(601, "10000000000000000001")] if e.codigo_margen == (t, i) else []
+            h.renglon(top, (34, f"{x.dia[0]:02d}/{x.dia[1]:02d}"), *_palabras(84, x.texto), (492, m(x.monto, pesos=(i == 0))), *margen)
             top += 10
             for ex in x.extra:
                 h.renglon(top, *_palabras(84, ex)); top += 10

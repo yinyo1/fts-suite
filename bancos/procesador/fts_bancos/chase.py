@@ -43,7 +43,13 @@ from decimal import Decimal
 from .bbva import abrir_pdf, _lineas
 from .util import sha256_bytes
 
-PARSER_VERSION = "chase-1.0.0"
+PARSER_VERSION = "chase-1.0.1"
+# Margen derecho de las páginas de cheques: ahí el banco imprime un código de control de 20
+# dígitos (medido en x0 = 601, fuera de la tabla, cuyos montos terminan antes de x ≈ 530). En una
+# página, ese código cayó a la altura de un movimiento y pasó a ser la «última palabra» del
+# renglón, así que el lector se saltó el cargo (cheques 2025-08, 2025-11 y 2026-02, fts-chats#23).
+# Lo que está a partir de este x no es contenido del estado: se descarta antes de leer.
+MARGEN_DERECHO_X = 560
 EMPRESA = "FTS Full Technology Systems LLC"
 MONEDA = "USD"
 CERO = Decimal("0.00")
@@ -196,7 +202,20 @@ def parsear(contenido: bytes) -> EstadoChase:
     producto = detectar("\n".join(_texto(l) for p in paginas[:3] for l in p))
     if producto is None:
         raise ErrorChase("NO_ES_CHASE", "no es un estado de cuenta de Chase reconocible")
-    return (_parsear_cheques if producto == "cheques" else _parsear_tarjeta)(paginas, npag, texto1)
+    if producto == "cheques":
+        paginas = [_sin_margen(p) for p in paginas]
+        return _parsear_cheques(paginas, npag, texto1)
+    return _parsear_tarjeta(paginas, npag, texto1)
+
+
+def _sin_margen(lineas):
+    """Quita las palabras del margen derecho; un renglón que sólo traía eso desaparece."""
+    fuera = []
+    for l in lineas:
+        dentro = [w for w in l if w.x0 < MARGEN_DERECHO_X]
+        if dentro:
+            fuera.append(dentro)
+    return fuera
 
 
 # ── cheques ──
