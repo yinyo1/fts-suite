@@ -260,3 +260,21 @@ def test_es_e_diag_jeeves_no_escribe(base_limpia):
     with conexion() as con, con.cursor() as cur:
         cur.execute("SELECT count(*) AS n FROM bancos.archivos")
         assert cur.fetchone()["n"] == antes
+
+
+def test_es_f_comercio_con_la_palabra_pago_es_consumo():
+    """1.2.0: un comercio con «pago» en el nombre es un consumo, no un pago a la tarjeta (en 1.1.0 se iba a
+    Pagos y descuadraba V1). Un pago real es negativo y trae «Payment … MXN Paid»; el Ajuste lo explican
+    los cargos de Jeeves. Nombres y montos inventados."""
+    extra = [("Aug 20, 2026 10:00", "Usuario Uno", "PAGO SERVICIO DEMO", "4548", Decimal("321.00"), None),
+             ("Aug 21, 2026 11:00", "Usuario Dos", "TIENDA PAGO EJEMPLO", "4666", Decimal("12345.00"), None)]
+    filas = J.renglones_es_ago() + extra
+    est = jeeves.parsear(J.pdf_jeeves_es(resumen=J.resumen_es_ago(extra_cargos=Decimal("12666.00")), renglones=filas))
+    tipos = {}
+    for r in est.renglones:
+        tipos.setdefault(r.tipo, []).append(r)
+    assert len(tipos["pago"]) == 1 and tipos["pago"][0].monto_mxn < 0
+    assert sum(r.monto_mxn for r in tipos["cargo_jeeves"]) == Decimal("150.00")
+    ok, d = jeeves.v1(est)
+    assert ok, d
+    assert d["partidas"]["adjustment"]["diferencia"] == "0.00" and d["partidas"]["payments"]["diferencia"] == "0.00"

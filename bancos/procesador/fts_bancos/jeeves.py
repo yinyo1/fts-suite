@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-PARSER_VERSION = "jeeves-1.1.0"   # 1.1.0: el estado de cuenta real viene en español (fts-chats#15)
+PARSER_VERSION = "jeeves-1.2.0"   # 1.1.0: el estado real viene en español · 1.2.0: Ajuste = cargos de Jeeves; «pago» solo con rótulo de pago y monto negativo (fts-chats#15)
 CSV_VERSION = "jeeves-csv-1.0.0"
 TZ_MTY = timedelta(hours=-6)          # Monterrey: UTC-6 sin horario de verano desde 2022
 
@@ -56,7 +56,9 @@ RESUMEN = [
 ]
 SUMANDOS = ["previous_balance", "payments", "cashback", "new_charges", "late_fee", "pay_fee", "adjustment"]
 # qué renglones de detalle explican cada partida del resumen (V1, segunda parte)
-GRUPO_DE_TIPO = {"consumo": "new_charges", "devolucion": "new_charges", "cargo_jeeves": "new_charges",
+# cargo_jeeves → adjustment (1.2.0): en los estados reales medidos, el «Ajuste» del resumen es, al centavo,
+# la suma de los renglones «Jeeves Debit - …». fts-chats#15.
+GRUPO_DE_TIPO = {"consumo": "new_charges", "devolucion": "new_charges", "cargo_jeeves": "adjustment",
                  "pago": "payments", "ajuste": "adjustment", "cashback": "cashback", "recargo": "late_fee", "pay_fee": "pay_fee"}
 GRUPOS_OBLIGATORIOS = ("new_charges", "payments", "adjustment")   # si el resumen trae monto, tiene que haber renglones que lo expliquen
 
@@ -289,7 +291,10 @@ def tipo_renglon(texto: str, monto: Decimal) -> str:
         return "recargo"
     if re.search(r"cash\s*back", t):
         return "cashback"
-    if re.search(r"^\s*payment\b|\bpayment\s*-|\bmxn\s+paid\b|\bpago\b", t):
+    # Un pago a la tarjeta baja el saldo (monto negativo) y trae el rótulo de Jeeves («Payment», «MXN Paid»).
+    # NO basta la palabra «pago»: hay comercios que la traen en su nombre, y en 1.1.0 esos consumos se
+    # iban a Pagos y descuadraban V1.
+    if monto < 0 and re.search(r"^\s*payment\b|\bpayment\s*-|\bmxn\s+paid\b", t):
         return "pago"
     if re.search(r"adjust|ajuste|credit\s+line", t):
         return "ajuste"
