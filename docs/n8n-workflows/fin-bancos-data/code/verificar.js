@@ -31,7 +31,7 @@ function b64std(bytes) {
   }
   return out;
 }
-function fecha(v) { return (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ? v : null; }
+function fecha(v) { return (typeof v === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)) ? v : null; }   // [0-9]: sin barras invertidas (se pueden perder al editar por MCP)
 function falla(http, error, clase, mensaje) {
   return [{ json: { ok:false, http:http, cuerpo:{ ok:false, error:error, clase:clase, mensaje:mensaje } } }];
 }
