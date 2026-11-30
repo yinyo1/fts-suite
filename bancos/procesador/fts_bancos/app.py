@@ -234,6 +234,45 @@ def diag_estructura(sha: str, desde: int = 1, hasta: int = 2, max_lineas: int = 
     return {"paginas": len(out) and out[-1]["p"], "lineas": out}
 
 
+@app.get("/diag/jeeves/{sha}")
+def diag_jeeves(sha: str):
+    """Ensayo del lector de Jeeves sobre un PDF ya recibido, SIN ESCRIBIR (fts-chats#15). Devuelve lo
+    que haría la validación: periodo, V1 por partida y cuántos renglones hay de cada tipo, con sus sumas.
+    Nunca nombres de usuarios ni comercios. Sirve para revisar un PDF real antes de reprocesarlo."""
+    import re
+    from collections import defaultdict
+    from . import jeeves as _j
+    if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):
+        raise HTTPException(400)
+    with conexion() as con, con.cursor() as cur:
+        cur.execute("SELECT contenido FROM bancos.blobs WHERE sha256=%s", (sha,))
+        r = cur.fetchone()
+    if not r:
+        raise HTTPException(404)
+    try:
+        est = _j.parsear(bytes(r["contenido"]))
+    except _j.ErrorJeeves as e:
+        return {"ok": False, "codigo": e.codigo, "mensaje": e.mensaje, "parser_version": _j.PARSER_VERSION}
+    ok1, d1 = _j.v1(est)
+    por_tipo = defaultdict(lambda: {"n": 0, "suma": _j.Decimal("0")})
+    for x in est.renglones:
+        por_tipo[x.tipo]["n"] += 1
+        por_tipo[x.tipo]["suma"] += x.monto_mxn
+    # los cargos de Jeeves por concepto (el texto lo pone Jeeves, no un comercio): sirve para ver qué explica el Ajuste
+    conceptos = defaultdict(lambda: {"n": 0, "suma": _j.Decimal("0")})
+    for x in est.renglones:
+        if x.tipo in ("cargo_jeeves", "pay_fee", "recargo", "cashback", "ajuste") and "jeeves" in (x.usuario or "").lower():
+            k = re.sub(r"\s+", " ", _j.sin_acentos(f"{x.usuario} {x.comercio}").lower()).strip()[:60]
+            conceptos[k]["n"] += 1
+            conceptos[k]["suma"] += x.monto_mxn
+    sin_fecha = sum(1 for x in est.renglones if x.fecha is None)
+    return json.loads(json.dumps({
+        "ok": True, "parser_version": est.parser_version, "ciclo": est.ciclo, "periodo": [est.periodo_inicio, est.periodo_fin],
+        "statement_date": est.statement_date, "paginas": est.paginas, "razon_social_fts": est.razon_social_fts,
+        "renglones": len(est.renglones), "renglones_sin_fecha": sin_fecha, "avisos": est.avisos,
+        "resumen": est.resumen, "v1_ok": ok1, "v1": d1, "por_tipo": por_tipo, "conceptos_jeeves": conceptos}, default=str))
+
+
 @app.get("/blob/{sha}")
 def blob(sha: str):
     if len(sha) != 64 or any(c not in string.hexdigits.lower() for c in sha):

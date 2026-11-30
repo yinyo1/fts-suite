@@ -176,3 +176,158 @@ def csv_de_pdf(renglones=None, prefijo="U") -> list[dict]:
         out.append(fila_csv(f"{prefijo}{i:04d}", cd=cd, sub=sub, creado=utc.strftime("%d/%m/%Y %H:%M"),
                             posted=posted.strftime("%d/%m/%Y %H:%M"), monto=f"{abs(mxn):.2f}", payee=comercio, tarjeta=tarjeta or ""))
     return out
+
+
+# ── PDF en ESPAÑOL con el acomodo REAL (fts-chats#15) ──
+# Posiciones tomadas del diagnóstico enmascarado (/diag/estructura) de los PDF reales de septiembre y
+# octubre 2026: A4, «Período del Estado de / Cuenta:» con las fechas abajo, «Detalle de Saldo», encabezado
+# MONTO arriba de FECHA/USUARIO/COMERCIO/CUENTA y «(MXN)» abajo, y cada movimiento en TRES renglones.
+# Todos los nombres, comercios y montos son INVENTADOS.
+from reportlab.lib.pagesizes import A4
+
+MES_ES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+RESUMEN_ES_ROT = [("Saldo Anterior", "previous_balance"), ("Pagos", "payments"), ("Cashback", "cashback"),
+                  ("Nuevos Cargos", "new_charges"), ("Penalidad por Pago Tardío", "late_fee"),
+                  ("Comisión Jeeves Pay", "pay_fee"), ("Ajuste", "adjustment"), ("Monto Adeudado", "amount_due")]
+
+
+def _m_es(v: Decimal) -> str:
+    s = f"{abs(v):,.2f}"
+    return f"({s})" if v < 0 else s
+
+
+def resumen_es_ago(ajuste=Decimal("0.00")) -> dict:
+    r = {"previous_balance": Decimal("-21014.03"), "payments": Decimal("-168574.45"), "cashback": Decimal("0.00"),
+         "new_charges": Decimal("187937.92"), "late_fee": Decimal("0.00"), "pay_fee": Decimal("0.00"), "adjustment": ajuste}
+    r["amount_due"] = sum(r.values(), Decimal("0"))
+    return r
+
+
+def renglones_es_ago(quitar: int | None = None) -> list[tuple]:
+    """Los de agosto SIN el renglón de ajuste (el PDF real no trae un renglón rotulado «Ajuste»)."""
+    filas = [f for f in renglones_ago() if not f[2].startswith("Adjustment")]
+    if quitar is not None:
+        filas.pop(quitar)
+    return filas
+
+
+def pdf_jeeves_es(resumen=None, renglones=None, empresa="Servicios Fts Sa De Cv", inicio=(1, 8, 2026), fin=(31, 8, 2026),
+                  fecha_estado=(1, 9, 2026)) -> bytes:
+    resumen = resumen or resumen_es_ago()
+    renglones = renglones if renglones is not None else renglones_es_ago()
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    T = lambda top: H - top - 7            # 'top' de pdfplumber → y de reportlab (cuerpo 7 pt)
+    fe = lambda d, m, a: f"{d:02d} {MES_ES[m]} {a}"
+    paginas_total = 99
+
+    def pie(n):
+        c.setFont("Helvetica", 7)
+        c.drawString(277, T(818), f"Page {n} of {paginas_total}")
+
+    # página 1: dos columnas de texto que se entrelazan al extraer
+    c.setFont("Helvetica", 8)
+    c.drawString(380, T(107), "Fecha del Estado de")
+    c.drawString(95, T(110), empresa)
+    c.drawString(380, T(121), "Cuenta:")
+    c.drawString(95, T(132), "Calle Inventada 1234 Centro")
+    c.drawString(380, T(135), fe(*fecha_estado))
+    c.drawString(95, T(143), "Monterrey, NLE 64000")
+    c.drawString(380, T(148), "Período del Estado de")
+    c.drawString(95, T(153), "Mexico")
+    c.drawString(380, T(161), "Cuenta:")
+    c.drawString(380, T(176), fe(*inicio) + " - " + fe(*fin))
+    c.drawString(380, T(188), "Método de")
+    c.drawString(380, T(202), "Facturación:")
+    c.drawString(380, T(216), "Moneda Única")
+    c.drawString(380, T(232), "Todas las fechas en UTC.")
+    c.drawString(198, T(235), "Resumen del Estado de Cuenta")
+    c.drawString(376, T(260), "Total")
+    c.drawString(445, T(260), "Tarjeta/Local")
+    c.drawString(86, T(279), "Fecha de Vencimiento")
+    c.drawString(445, T(279), f"9 {MES_ES[fecha_estado[1]].capitalize()} {fecha_estado[2]}")
+    c.drawString(86, T(302), "Monto adeudado (MXN)")
+    c.drawString(376, T(302), _m_es(resumen["amount_due"]))           # señuelo: antes del Detalle de Saldo
+    c.drawString(445, T(302), _m_es(resumen["amount_due"]))
+    c.drawString(85, T(391), "Contáctenos en (soporte@tryjeeves.com ) con preguntas o comentarios.")
+    c.drawString(248, T(435), "Detalle de Saldo")
+    c.drawString(477, T(460), "MXN")
+    top = 480
+    for rot, k in RESUMEN_ES_ROT:
+        c.drawString(101 if k in ("previous_balance", "amount_due") else 124, T(top), rot)
+        c.drawRightString(506, T(top), _m_es(resumen[k]))
+        top += 24
+    c.drawString(240, T(690), "Opciones de Pago")
+    c.drawString(86, T(749), "Pagar MXN")
+    c.drawString(369, T(749), _m_es(abs(resumen["amount_due"]) + Decimal("1000")))   # señuelo: otro número después
+    pie(1)
+    c.showPage()
+
+    def encabezado(primera):
+        if primera:
+            c.setFont("Helvetica-Bold", 9)
+            c.drawString(233, T(84), "Detalle Tarjeta/Local")
+        c.setFont("Helvetica-Bold", 7)
+        base = 108 if primera else 39
+        c.drawString(478, T(base), "MONTO")
+        c.drawString(86, T(base + 5), "FECHA")
+        c.drawString(150, T(base + 5), "USUARIO")
+        c.drawString(242, T(base + 5), "COMERCIO")
+        c.drawString(342, T(base + 5), "CUENTA")
+        c.drawString(478, T(base + 10), "(MXN)")
+        c.setFont("Helvetica", 7)
+        return base + 37
+
+    pag = 2
+    top = encabezado(True)
+    MESES_EN = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    for i, (fecha, usuario, comercio, tarjeta, mxn, usd) in enumerate(renglones):
+        if top > 760:
+            pie(pag)
+            c.showPage()
+            pag += 1
+            top = encabezado(False)
+        mes, dia, anio, hm = fecha.replace(",", "").split()
+        envuelto = i % 7 == 3 and len(comercio) > 12            # algunos comercios empiezan un renglón arriba
+        partes = comercio.split(" - ", 1) if usuario == "Jeeves" else [comercio]
+        if usuario == "Jeeves" and comercio.startswith("Payment"):
+            c.drawString(86, T(top), f"{mes} {dia}, {anio}")
+            c.drawString(150, T(top), "Payment")
+            c.drawRightString(508, T(top + 4), _m_es(mxn))
+            c.drawString(86, T(top + 9), hm + ":00")
+            c.drawString(150, T(top + 9), f"- {abs(mxn):.1f} MXN Paid")
+        elif usuario == "Jeeves":
+            c.drawString(86, T(top), f"{mes} {dia}, {anio}")
+            c.drawString(150, T(top), "Jeeves Debit")
+            c.drawString(86, T(top + 9), hm + ":00")
+            c.drawString(150, T(top + 9), "- " + (partes[1] if len(partes) > 1 else partes[0]))
+            c.drawRightString(508, T(top + 4), _m_es(mxn))
+        else:
+            if envuelto:
+                c.drawString(242, T(top - 5), comercio[:12])
+                resto = comercio[12:].strip()
+            else:
+                c.drawString(242, T(top), comercio)
+                resto = ""
+            c.drawString(86, T(top), f"{mes} {dia}, {anio}")
+            c.drawString(150, T(top + 4), usuario)
+            if resto:
+                c.drawString(242, T(top + 4), resto)
+            if tarjeta:
+                c.drawString(342, T(top + 4), tarjeta)
+            c.drawRightString(508, T(top + 4), _m_es(mxn))
+            c.drawString(86, T(top + 9), hm + ":00")
+            c.drawString(242, T(top + 9), "MONTERREY NL MEX")
+        top += 49
+    pie(pag)
+    c.showPage()
+    # páginas finales: instrucciones de pago y preguntas (no son detalle)
+    c.setFont("Helvetica", 8)
+    c.drawString(226, T(62), "Instrucciones de Pago")
+    c.drawString(85, T(243), "Por favor, envíe el pago de MXN utilizando las instrucciones de pago anteriores.")
+    c.drawString(90, T(449), "el Monto Adeudado completo para ese producto. Fecha y comercio: no aplica.")
+    pie(pag + 1)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
