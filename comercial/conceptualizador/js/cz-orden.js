@@ -39,11 +39,13 @@
     var id = num(c && c.orden_id); return id ? ODOO + '/report/pdf/sale.report_saleorder/' + id : null;
   }
   var EMP = { 1: 'FTS México', 6: 'FTS USA' };
+  /** El impuesto que se nombra junto a un monto de orden: en USD (FTS USA) es sales tax, no IVA. */
+  function impuesto(mon) { return String(mon || '').toUpperCase() === 'USD' ? ' + sales tax si aplica' : ' más IVA'; }
   function monto(r, c) {
     var v = r && r.subtotal != null ? Number(r.subtotal) : (c && c.orden_subtotal != null ? Number(c.orden_subtotal) : null);
     if (v == null || !isFinite(v)) return '';
     var mon = (r && r.moneda) || (c && c.moneda) || 'MXN';
-    return (mon === 'MXN' ? '$' : mon + ' ') + v.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (mon === 'USD' ? ' + sales tax si aplica' : ' más IVA');
+    return (mon === 'MXN' ? '$' : mon + ' ') + v.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + impuesto(mon);
   }
   /** El borrador vigente, a la vista. `opc.version` = su número de versión; `opc.puede` = la persona puede bajar el PDF. */
   function tarjeta(H, a, opc) {
@@ -88,5 +90,5 @@
     '.czo-orden .acc{display:flex;gap:.5em;flex-wrap:wrap}.czo-orden a.boton{text-decoration:none;display:inline-flex;align-items:center}';
   function css() { if (G.document && !G.document.getElementById('czo-css')) { var s = G.document.createElement('style'); s.id = 'czo-css'; s.textContent = CSS; G.document.head.appendChild(s); } }
   G.CzOrden = { derivar: derivar, ligaOdoo: ligaOdoo, ligaPdf: ligaPdf, tarjeta: function (H, a, o) { css(); return tarjeta(H, a, o); }, deshacerAplica: deshacerAplica,
-    tituloDeshacer: tituloDeshacer, bajarPdf: bajarPdf, _hechos: hechos };
+    tituloDeshacer: tituloDeshacer, bajarPdf: bajarPdf, impuesto: impuesto, _hechos: hechos };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -481,7 +481,7 @@
     var lin = function (okk, t, sub) { return '<li class="' + (okk ? 'rf-si' : 'rf-no') + '">' + (okk ? '✓ ' : '⚠ ') + esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</li>'; };
     return new Promise(function (listo) {
       ctx.modal('<h3>Revisión final antes de enviar ' + esc(o.orden_nombre || '') + '</h3>' +
-        '<p class="sub">' + din(o.subtotal) + ' más IVA · queda en el hilo con tu nombre y la hora.</p><ul class="rf-lista">' +
+        '<p class="sub">' + din(o.subtotal) + (G.CzOrden ? G.CzOrden.impuesto(o.moneda || ((ctx && ctx.caso) || {}).moneda) : ' más IVA') + ' · queda en el hilo con tu nombre y la hora.</p><ul class="rf-lista">' +
         lin(cuadra, 'Machote y Odoo cuadran', din(tM) + ' en el machote · ' + din(tO) + ' en Odoo (al peso, renglón por renglón)') +
         lin(true, 'Nota y tabla de hitos dicen lo mismo', 'el servidor no escribe la orden si no') +
         lin(true, P ? 'El PDF es la versión vigente' : 'El PDF se genera al descargarlo', P ? (P.orden_nombre || '') + ' v' + P.version + ' · ' + new Date(P.at).toLocaleString('es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '') + '</ul>' +

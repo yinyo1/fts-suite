@@ -2273,7 +2273,7 @@
         : '<button data-a="ir_machote" disabled aria-disabled="true">' + ico('docs', 's') + '<span>Ir al machote<small>Aún no hay machote</small></span></button>') +
       // V1.62b (`pdf_v162b`, #12 resultado 6) · el último PDF guardado: no se vuelve a pedir a Odoo si la orden no cambió.
       (on('pdf_v162b') && !pdfUnico() && H && H.ultimo_pdf && G.CzEnviar ? '<button data-a="ultimo_pdf">' + ico('pagina', 's') + '<span>Último PDF ' + esc((H.ultimo_pdf.orden_nombre || '') + ' v' + H.ultimo_pdf.version) +
-        '<small>' + esc(horaDe(H.ultimo_pdf.at)) + (H.ultimo_pdf.total != null ? ' · $' + Number(H.ultimo_pdf.total).toLocaleString('es-MX') + ' más IVA' : '') + ' · guardado, no se vuelve a pedir a Odoo</small></span></button>' : '') +
+        '<small>' + esc(horaDe(H.ultimo_pdf.at)) + (H.ultimo_pdf.total != null ? ' · $' + Number(H.ultimo_pdf.total).toLocaleString('es-MX') + (G.CzOrden ? G.CzOrden.impuesto(H.ultimo_pdf.moneda || (H.caso || {}).moneda) : ' más IVA') : '') + ' · guardado, no se vuelve a pedir a Odoo</small></span></button>' : '') +
       (G.CzVisor && ultimoBorrador() ? '<button data-a="visor">' + ico('pagina', 's') + '<span>Vista rápida de la cotización<small>Lo que hay en Odoo y qué cambió; el PDF oficial está en «' + (pdfUnico() ? 'PDF de la cotización' : 'Ver cotización') + '»</small></span></button>' : '') +
       '<button data-a="pagina">' + ico('pagina', 's') + '<span>Lo considerado, con versiones<small>La vista en página de antes</small></span></button>' +
       // V1.58 (`niveles_v158`) · qué quiere decir cada nivel de precio.
@@ -3088,7 +3088,7 @@
     if (des && G.CzOrden && !G.CzOrden.deshacerAplica(H, des)) des = null;   // V1.66 (#50 H)
     if (des) ST.pdfuDesh = des.id;
     ST.pdfuArch = true;
-    var tot = pl.subtotal != null ? ' · $' + Number(pl.subtotal).toLocaleString('es-MX', { maximumFractionDigits: 2 }) + (pl.moneda && pl.moneda !== 'MXN' ? ' ' + pl.moneda : '') + ' más IVA' : '';
+    var tot = pl.subtotal != null ? ' · $' + Number(pl.subtotal).toLocaleString('es-MX', { maximumFractionDigits: 2 }) + (pl.moneda && pl.moneda !== 'MXN' ? ' ' + pl.moneda : '') + (G.CzOrden ? G.CzOrden.impuesto(pl.moneda || (H.caso || {}).moneda) : ' más IVA') : '';
     return '<div class="carta pdf-listo czp-resp" data-pdf-listo="' + esc(String(so)) + '">' +
       '<button type="button" class="czp-archivo" data-czp-pdf="1"' + (puede ? '' : ' disabled') + ' aria-label="Abrir el PDF de ' + esc(so) + (v ? ' versión ' + v : '') + '">' +
         '<span class="czp-ic" aria-hidden="true">PDF</span><span class="czp-tx"><b>' + esc(so) + (v ? ' · versión ' + v : '') + '</b>' +
