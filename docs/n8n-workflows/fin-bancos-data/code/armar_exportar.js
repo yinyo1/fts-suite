@@ -5,7 +5,9 @@
  * Columnas: las visibles que manda la pantalla, en el orden de la pantalla. Monto es NÚMERO PURO con
  * signo, sin símbolo de divisa. Filas en el orden del prototipo: fecha descendente. */
 const TIT = { fecha:'Fecha', monto:'Monto', mon:'Moneda', desc:'Descripción', banco:'Banco', cuenta:'Cuenta',
-              ref:'Referencia', tipo:'Tipo', periodo:'Mes del estado', fuente:'Fuente (PDF)' };
+              ref:'Referencia', tipo:'Tipo', periodo:'Mes del estado', fuente:'Fuente (PDF)', emp:'Empresa' };
+// fts-chats#23: 'emp' sólo llega en cols cuando se pidió FTS LLC con permiso (lo pone Code - Verificar).
+const EMP = { sfts:'Servicios FTS', llc:'FTS LLC' };
 let r = null, v = {};
 try { r = $input.first().json.r; } catch (e) { r = null; }
 try { v = $('Code - Verificar').first().json; } catch (e) { v = {}; }
@@ -14,6 +16,11 @@ if (!r || typeof r !== 'object' || !Array.isArray(r.filas)) {
   return [{ json: { http:500, cuerpo:{ ok:false, error:'CONSULTA_FALLO', clase:'servidor', mensaje:'La base no contestó la exportación.', detalle:det } } }];
 }
 const cols = (v.cols || []).filter(c => TIT[c]);
+if (cols.indexOf('emp') >= 0) {
+  // Texto para una persona: el nombre de la empresa, el corte de la tarjeta junto a su mes y la marca de traspaso.
+  r.filas = r.filas.map(f => Object.assign({}, f, { emp: EMP[f.emp] || f.emp,
+    periodo: f.corte ? f.periodo + ' (corte ' + f.corte + ')' : f.periodo, tipo: f.tras ? f.tipo + ' (traspaso)' : f.tipo }));
+}
 const base = { ok:true, panel:'data-bancos', contrato:1, actor:{ nombre:v.actor || null }, filtro:v.filtro || null,
                total:r.total, por_moneda:r.por_moneda, cols:cols };
 if (v.formato === 'filas') {

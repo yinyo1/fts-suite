@@ -1,9 +1,15 @@
 {
-  "version": "V1.16",
-  "fecha": "2026-11-11",
+  "version": "V1.17",
+  "fecha": "2026-11-30",
   "modulo": "finanzas",
   "esquema": "V<mayor>.<menor de dos dígitos>. Un incremento de 0.01 por cada merge a main. Al pasar de .99 sube el mayor y el menor vuelve a 00.",
   "historial": [
+    {
+      "version": "V1.17",
+      "fecha": "2026-11-30",
+      "titulo": "Data Bancos: selector de empresa para Dirección",
+      "nota": "Data Bancos estrena un filtro de Empresa que SOLO existe para quien trae el permiso de Dirección; para los demás la pantalla y el pedido al servidor son los de V1.16. Con la segunda empresa seleccionada cada renglón dice su empresa y su moneda, los totales salen por empresa y moneda (nunca se suman entre sí, sin gran total ni tipo de cambio), la tarjeta se muestra con su fecha de corte y la descarga lleva las columnas Empresa y Moneda. El motor fin/bancos-data acepta el parámetro `empresas`: sin él responde idéntico byte por byte. Rentabilidad solo sube el número."
+    },
     {
       "version": "V1.16",
       "fecha": "2026-11-11",
