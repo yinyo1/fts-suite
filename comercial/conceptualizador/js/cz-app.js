@@ -41,7 +41,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 'V1.66';
+  var VERSION = 'V1.66.1';
   /* V1.49 (#4) · notas de voz en cualquier idioma. El motor guarda el ORIGINAL (en el idioma en que se habló) y, si no es el
    * idioma del dueño del caso, la traducción DEBAJO con «— Traducción (inglés → español) —». Una transcripción que whisper no
    * entendió bien empieza con «⚠ Transcripción dudosa: »: el motor no la toma como decreto ni instrucción y pregunta. */
@@ -1537,6 +1537,7 @@
   function lanzarSiguiente(sg, c, b) {
     (function () {
       if (sg.acc === 'ciudad') return cambiarCiudad();
+      if (sg.acc === 'ver_cot') return c && c.orden_derivada && G.CzOrden ? G.CzOrden.bajarPdf(c) : (G.CzEnviar && G.CzEnviar.ver ? G.CzEnviar.ver(c) : null);   // V1.66 (#50 G)
       if (sg.acc === 'confirma_ciudad') return confirmarCiudad();
       if (sg.acc === 'rubro') return abrirRubro(sg.id);
       if (sg.acc === 'disparo') return confirmarDisparo(c.modo === 'acompanamiento' ? 'acompanamiento' : 'levantamiento');
@@ -3084,6 +3085,7 @@
   function pdfArchivo(H, U, pl) {
     var so = pl.orden_nombre || (H.caso && H.caso.orden_nombre) || 'Cotización', v = versionPdf(), puede = mia(H.caso) || ST.admin === true || ST.panelAdmin === true;
     var A = (H.acciones || []), des = A.filter(function (x) { return x.tipo === 'crear_borrador' && x.estado === 'propuesta' && (x.datos || {}).deshacer === true && Number(x.trabajo_id) === Number(U.trabajo_id); }).pop();
+    if (des && G.CzOrden && !G.CzOrden.deshacerAplica(H, des)) des = null;   // V1.66 (#50 H)
     if (des) ST.pdfuDesh = des.id;
     ST.pdfuArch = true;
     var tot = pl.subtotal != null ? ' · $' + Number(pl.subtotal).toLocaleString('es-MX', { maximumFractionDigits: 2 }) + (pl.moneda && pl.moneda !== 'MXN' ? ' ' + pl.moneda : '') + ' más IVA' : '';
@@ -3098,6 +3100,8 @@
     var r = a.resultado || {}, d = a.datos || {}, so = r.orden_nombre || ((ST.hilo && ST.hilo.caso) || {}).orden_nombre || '';
     var L = borradoresHechos(), i = L.map(function (x) { return x.id; }).indexOf(a.id), ult = i >= 0 && i === L.length - 1;
     var tit = a.tipo === 'enviada' ? 'Ya la mandé al cliente' : 'Borrador ' + so + (i >= 0 ? ' · versión ' + (i + 1) : '');
+    // V1.66 (#50 F) · la versión vigente no va plegada: folio con liga a Odoo, monto y «Descargar PDF», sin abrir nada.
+    if (a.tipo === 'crear_borrador' && ult && G.CzOrden) return G.CzOrden.tarjeta(ST.hilo, a, { version: i + 1, puede: mia((ST.hilo || {}).caso) || ST.admin === true || ST.panelAdmin === true });
     return '<details class="czp-pleg" data-czp-pleg="' + esc(a.id) + '"><summary>' + esc(tit + (a.hecha_at ? ' · ' + fechaCorta(a.hecha_at) : '') + ' · historial') + '</summary>' +
       '<div class="czp-cuerpo"><span class="hecho">✓ ' + esc(r.texto || 'Hecho') + '</span>' + releidoOdoo(r) +
       (on('todo_hecho_v162b') && a.hecha_por === 'agente' ? '<p class="ag-hecho">Lo hizo el agente por instrucción de ' + esc(nombrePersona((d.por_instruccion || {}).persona) || 'la persona') + '.</p>' : '') +
@@ -3117,7 +3121,7 @@
     var bLm = lm && puede && !noMueve(lm) ? '<button type="button" class="ce-bt si" data-hacer="' + lm.id + '">' + esc(etiqueta(lm)) + '</button>' : '';
     var bts = G.CzEnviar ? G.CzEnviar.botones(H, puede, { sinPdf: true }) : '';
     if (bLm) bts = /<div class="ce-bts">/.test(bts) ? bts.replace('<div class="ce-bts">', '<div class="ce-bts">' + bLm) : bts + '<div class="ce-bts">' + bLm + '</div>';
-    return '<div class="fila el"><div class="czp-vig" data-czp-vigente="' + esc(String(v)) + '" aria-label="Estado vigente"><span class="czp-etq">Estado vigente · ' + esc(so) + (v ? ' versión ' + v : '') + '</span>' +
+    return '<div class="fila el"><div class="czp-vig" data-czp-vigente="' + esc(String(v)) + '" aria-label="Estado vigente"><span class="czp-etq">Estado vigente · ' + (G.CzOrden && G.CzOrden.ligaOdoo(c) ? '<a href="' + esc(G.CzOrden.ligaOdoo(c)) + '" target="_blank" rel="noopener">' + esc(so) + ' ↗</a>' : esc(so)) + (v ? ' versión ' + v : '') + '</span>' +
       '<p>' + esc(txt) + '</p>' + pdfInfoHtml(H, 'czp-ver') + bts + (bLm ? leyendaOdoo('enviada') : '') + '</div></div>';
   }
 
@@ -3385,11 +3389,16 @@
       // propuesta sale en el estado vigente (al final) y el «↺ Deshacer» va junto al PDF de la respuesta.
       if (pdfUnico() && (a.tipo === 'crear_borrador' || a.tipo === 'enviada') && a.estado === 'hecha') {
         var bhU = borradoresHechos();   // la versión vigente ya está arriba como archivo: no se repite como historial
-        if (!(ST.pdfuArch && a.tipo === 'crear_borrador' && bhU.length && bhU[bhU.length - 1].id === a.id)) h += historialPlegado(a);
+        if (!(ST.pdfuArch && !G.CzOrden && a.tipo === 'crear_borrador' && bhU.length && bhU[bhU.length - 1].id === a.id)) h += historialPlegado(a);
         return;
       }
       if (pdfUnico() && a.tipo === 'enviada' && a.estado === 'propuesta' && ST.hilo && ST.hilo.caso && ST.hilo.caso.orden_id) return;
       if (pdfUnico() && ST.pdfuDesh && Number(ST.pdfuDesh) === Number(a.id)) return;
+      // V1.66 (#50 H) · «↺ Deshacer» de una orden que nació en esa vuelta (o ya superada por otra escritura): no regresa a nada.
+      if (G.CzOrden && a.tipo === 'crear_borrador' && a.estado === 'propuesta' && (a.datos || {}).deshacer === true) {
+        if (!G.CzOrden.deshacerAplica(ST.hilo, a)) { ST.ocTarj = (ST.ocTarj || 0) + 1; return; }
+        a = Object.assign({}, a, { titulo: G.CzOrden.tituloDeshacer(ST.hilo, a) });
+      }
       var d = a.datos || {}, r = a.resultado || {}, manejador = G.CzAcciones && G.CzAcciones[a.tipo];
       var espera = pendientes && (a.tipo === 'crear_machote' || a.tipo === 'crear_borrador');
       // V1.46 · un borrador propuesto ANTES de la versión del machote que falta guardar es de la versión anterior.
@@ -3619,7 +3628,10 @@
     // V1.65 · la palomita de cada sección de la recotización (sobrevive al sondeo: vive en ST.deltaNo).
     $$('[data-delta]', M).forEach(function (c) { c.onchange = function () { var k = c.dataset.delta; ST.deltaNo[k] = ST.deltaNo[k] || {}; if (c.checked) delete ST.deltaNo[k][c.value]; else ST.deltaNo[k][c.value] = 1; }; });
     // V1.63c (`pdf_unico_v163`) · el archivo de la respuesta abre el último PDF de Odoo en el visor (con «⬇ Descargar» adentro).
-    $$('[data-czp-pdf]', M).forEach(function (b) { b.onclick = function () { var c = ST.hilo && ST.hilo.caso; if (c && G.CzEnviar) G.CzEnviar.ver(c, false, opcPdfUltimo()); }; });   // el visor: solo el PDF de la respuesta
+    $$('[data-czp-pdf]', M).forEach(function (b) { b.onclick = function () { var c = ST.hilo && ST.hilo.caso; if (c && c.orden_derivada && G.CzOrden) return G.CzOrden.bajarPdf(c); if (c && G.CzEnviar) G.CzEnviar.ver(c, false, opcPdfUltimo()); }; });
+    // V1.66 (#50 F) · «Descargar PDF» de la tarjeta del borrador vigente.
+    $$('[data-czo-pdf]', M).forEach(function (b) { b.onclick = function () { var c = ST.hilo && ST.hilo.caso; if (!c || !G.CzOrden) return; b.disabled = true;
+      G.CzOrden.bajarPdf(c, { nombre: nombrePdf() }).then(function (r) { b.disabled = false; if (!(r && r.ok)) toast('No se generó el PDF: ' + ((r && (r.mensaje || r.error)) || 'Odoo no lo mandó')); }); }; });   // el visor: solo el PDF de la respuesta
     $$('[data-pdf]', M).forEach(function (b) { b.onclick = verPdf; });
     $$('[data-copia]', M).forEach(function (b) { b.onclick = function () { copiar(b.closest('.carta').querySelector('textarea.copia').value, b); }; });
     $$('[data-descartar]', M).forEach(function (b) { b.onclick = function () { resolver(b.dataset.descartar, 'descartada', {}, b); }; });
@@ -4367,6 +4379,9 @@
     var n = (r.hilo.mensajes || []).filter(function (m) { return m.rol !== 'usuario' && m.rol !== 'sistema' && m.autor !== 'acuse'; }).length;
     if (ST.vistos && ST.vistos.id === s.id && n > ST.vistos.n) avisarLlegada();
     ST.vistos = { id: s.id, n: n };
+    // V1.66.1 (fts-conceptualizador#50) · si el caso no trae la orden que ya está hecha (acción con la orden releída de Odoo), se toma
+    // de esa acción: sin esto no salen el PDF, el estado vigente ni el paso correcto.
+    if (G.CzOrden) G.CzOrden.derivar(r.hilo);
     // V1.37 · «Retomamos»: se calcula UNA vez al abrir el caso; se va sola en cuanto hay actividad nueva.
     if (ST.retomaPara !== s.id && G.CzAvance) {
       ST.retomaPara = s.id; var rt = G.CzAvance.retomamos(r.hilo, Date.now(), { version: tocaRetomarPorVersion(r.hilo) });

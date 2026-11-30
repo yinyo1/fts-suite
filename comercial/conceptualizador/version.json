@@ -1,6 +1,11 @@
 {
-  "version": "V1.66",
+  "version": "V1.66.1",
   "historial": [
+    {
+      "version": "V1.66.1",
+      "fecha": "2026-11-30",
+      "nota": "fts-conceptualizador#50: con el borrador ya creado, su tarjeta trae el folio con liga a Odoo y «Descargar PDF» a la vista; «Retomamos» y el botón de abajo dicen revisar el PDF, mandarla y «Ya la mandé»; un «↺ Deshacer» sin versión anterior ya no sale."
+    },
     {
       "version": "V1.66",
       "fecha": "2026-11-10",
