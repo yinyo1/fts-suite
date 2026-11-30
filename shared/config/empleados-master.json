@@ -1,14 +1,14 @@
 {
   "_meta": {
     "version": 3,
-    "generated_at": "2026-11-30T13:48:56.796Z",
+    "generated_at": "2026-11-30T13:49:21.120Z",
     "source": "Odoo hr.employee live sync via workflow rh/empleados-master/sync",
     "auto_update_status": "auto_synced",
     "auto_update_status_explicacion": "Workflow n8n rh/empleados-master/sync ACTIVO. Cron 6am CST diario + webhook on-change POST /rh/empleados-master/refresh.",
     "fase": "3-active",
     "last_sync_event": "webhook on-change",
-    "last_sync_started_at": "2026-11-30T13:48:56.029Z",
-    "last_sync_completed_at": "2026-11-30T13:48:56.796Z",
+    "last_sync_started_at": "2026-11-30T13:49:20.367Z",
+    "last_sync_completed_at": "2026-11-30T13:49:21.120Z",
     "sync_strategy": "Cron 6am diario (Schedule Trigger) + webhook on-change desde panel admin (Fase 4 cuando exista).",
     "total_active": 32,
     "total_con_departamento": 31,
@@ -112,7 +112,7 @@
       "work_email": "juanmanuel@fts.mx",
       "work_phone": null,
       "mobile_phone": "+52 81 2350 1925",
-      "x_studio_hora_entrada": 7,
+      "x_studio_hora_entrada": 8,
       "x_studio_retardos_15_dias": 0,
       "x_categoria_nomina": null,
       "x_aplica_ppa": true
