@@ -208,4 +208,32 @@ def test_estado_de_banco_sin_lector_no_es_no_es_estado(base_limpia):
 def test_bbva_sigue_igual_con_el_lector_de_chase(base_limpia):
     it = _procesar(pdf_estado(escenario()["general_2026-03"]), "GEN 03.pdf")
     assert it.estado == "validado" and it.tipo == "bbva_estado"
-    assert _uno("SELECT empresa FROM bancos.archivos WHERE sha256=%s", it.sha256)["empresa"] is None
+    assert _uno("SELECT empresa FROM bancos.archivos WHERE sha256=%s", it.sha256)["empresa"] == "Servicios FTS SA de CV"
+
+
+def test_migracion_llena_la_empresa_solo_en_lo_identificado():
+    """bancos_0014 sobre una base con archivos ya existentes: BBVA/Jeeves/Payana → Servicios FTS; lo ajeno por RFC
+    y lo no identificado (aquí van los de Chase recibidos antes del lector) quedan vacíos."""
+    import uuid
+    from conftest import MIGRACIONES, _psql
+    db = "t_" + uuid.uuid4().hex[:10]
+    _psql("postgres", "-c", f"CREATE DATABASE {db}")
+    try:
+        previas = [m for m in MIGRACIONES if m.name < "bancos_0014"]
+        for m in previas:
+            _psql(db, "-1", "-f", str(m))
+        filas = [("bbva_estado", "validado", None), ("bbva_estado", "rechazado", "el estado no es de una cuenta de Servicios FTS (RFC distinto)"),
+                 ("jeeves", "validado", None), ("jeeves_csv", "validado", None), ("payana", "formato_no_soportado", None),
+                 ("pdf", "rechazado", "el PDF no es un estado de cuenta"), ("pdf_otro_banco", "formato_no_soportado", None)]
+        for i, (t, e, mo) in enumerate(filas):
+            sha = f"{i:064x}"
+            _psql(db, "-c", f"INSERT INTO bancos.blobs (sha256, bytes, contenido) VALUES ('{sha}', 1, 'x'::bytea);"
+                            f"INSERT INTO bancos.archivos (sha256, nombre_original, origen, tipo_detectado, estado, motivo) "
+                            f"VALUES ('{sha}', 'a{i}.pdf', 'buzon', '{t}', '{e}', {'NULL' if mo is None else repr(mo)})")
+        _psql(db, "-1", "-f", str([m for m in MIGRACIONES if m.name.startswith("bancos_0014")][0]))
+        out = _psql(db, "-At", "-c", "SELECT tipo_detectado || '/' || estado || '=' || coalesce(empresa, 'VACIA') FROM bancos.archivos ORDER BY id").stdout.strip().split("\n")
+        assert out == ["bbva_estado/validado=Servicios FTS SA de CV", "bbva_estado/rechazado=VACIA", "jeeves/validado=Servicios FTS SA de CV",
+                       "jeeves_csv/validado=Servicios FTS SA de CV", "payana/formato_no_soportado=Servicios FTS SA de CV",
+                       "pdf/rechazado=VACIA", "pdf_otro_banco/formato_no_soportado=VACIA"]
+    finally:
+        _psql("postgres", "-c", f"DROP DATABASE IF EXISTS {db} WITH (FORCE)")

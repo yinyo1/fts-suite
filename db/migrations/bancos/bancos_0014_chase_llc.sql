@@ -5,7 +5,8 @@
 -- (chase_estados, chase_movimientos) y ninguna vista de Servicios FTS (v_estados_validados,
 -- v_movimientos_validados, Data Bancos, estado de resultados, cotejo) las lee. Nada se suma con pesos.
 --
---   1. bancos.archivos.empresa: la empresa como dato de cada archivo. Vacía = Servicios FTS (historia).
+--   1. bancos.archivos.empresa: la empresa como dato de cada archivo. Se llena Servicios FTS en lo ya identificado
+--      (BBVA, Jeeves, Payana); lo no identificado queda vacío hasta leerse (los de Chase, al reprocesarse).
 --   2. chase_estados + chase_movimientos: un estado por archivo y versión del lector, con V1/V2 y su detalle.
 --      monto de chase_movimientos = efecto en el saldo de ESA cuenta:
 --        cheques: + entra, − sale · tarjeta: + cargo (sube la deuda), − pago o crédito.
@@ -29,7 +30,12 @@ ALTER TABLE bancos.archivos ADD CONSTRAINT archivos_empresa_valida
   CHECK (empresa IS NULL OR empresa IN ('Servicios FTS SA de CV', 'FTS Full Technology Systems LLC'));
 -- bancos_app escribe archivos por COLUMNA (bancos_0001): la columna nueva necesita su propio permiso
 GRANT UPDATE (empresa) ON bancos.archivos TO bancos_app;
-COMMENT ON COLUMN bancos.archivos.empresa IS 'Empresa dueña del estado de cuenta. Vacía = Servicios FTS SA de CV (todo lo anterior a fts-chats#23).';
+COMMENT ON COLUMN bancos.archivos.empresa IS 'Empresa dueña del estado de cuenta. Vacía = todavía sin identificar (un PDF que no se pudo leer o de un banco sin lector).';
+-- Lo ya identificado como de Servicios FTS (BBVA, Jeeves, Payana) se llena; lo ajeno por RFC o razón social y lo no
+-- identificado (pdf, desconocido, de otro banco: ahí están los de Chase recibidos antes del lector) queda vacío.
+UPDATE bancos.archivos SET empresa = 'Servicios FTS SA de CV'
+ WHERE empresa IS NULL AND tipo_detectado IN ('bbva_estado', 'jeeves', 'jeeves_csv', 'payana')
+   AND coalesce(motivo, '') !~* '(RFC distinto|otra razón social|no es de una cuenta de Servicios FTS)';
 
 -- ── 2. estados y movimientos de Chase ──
 CREATE TABLE IF NOT EXISTS bancos.chase_estados (

@@ -25,6 +25,7 @@ CARPETA_OTRAS = f"{RAIZ_ORIGINALES}/Otras cuentas por identificar"
 CARPETA_JEEVES = f"{RAIZ_ORIGINALES}/Jeeves Tarjeta Credito"
 CARPETA_PAYANA = f"{RAIZ_ORIGINALES}/Payana"
 BUZON = "00 Buzon de carga - subir aqui"
+EMPRESA_FTS = "Servicios FTS SA de CV"   # archivos.empresa (bancos_0014); la LLC la pone chase.py
 
 
 def ahora() -> datetime:
@@ -514,7 +515,7 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
         else:
             motivo = (f"conflicto de versión: ya existe {cuenta.banco} {cuenta.alias} {cuenta.mask} {periodo} "
                       f"('{previo['nombre_canonico']}') con movimientos distintos; no se sobrescribió")
-        _marcar(con, fila["id"], estado="duplicado" if mismo else "rechazado", tipo_detectado="bbva_estado",
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="duplicado" if mismo else "rechazado", tipo_detectado="bbva_estado",
                 cuenta_id=cuenta.id, periodo=periodo, motivo=motivo)
         evento(con, corrida_id, "aviso" if mismo else "rechazo", "DUPLICADO_LOGICO" if mismo else "CONFLICTO_VERSION", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "bbva_estado", "duplicado" if mismo else "rechazado",
@@ -524,14 +525,14 @@ def _procesar_documento(con, fila, contenido, nombre, meta, corrida_id, catalogo
                     **base)
     if not (ok1 and ok2):
         motivo = (d1.get("texto") if not ok1 else d2.get("texto")) or "no cuadra"
-        _marcar(con, fila["id"], estado="no_cuadra", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="no_cuadra", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
                 motivo=motivo, nombre_canonico=canonico)
         evento(con, corrida_id, "rechazo", "NO_CUADRA", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "bbva_estado", "no_cuadra", "rechazados", motivo=motivo,
                     nombre_destino=canonico,
                     instruccion="Vuelvan a descargar ese mes del portal BBVA (PDF original completo, todas las páginas) y súbanlo.",
                     **base)
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="bbva_estado", cuenta_id=cuenta.id, periodo=periodo,
             nombre_canonico=canonico, ruta_canonica=f"{cuenta.carpeta_anio(periodo)}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"{cuenta.alias} {cuenta.mask} {periodo} V1/V2 ok", fila["sha256"])
     return Item(fila["sha256"], nombre, None, "bbva_estado", "validado", "copiar",
@@ -704,7 +705,7 @@ def _procesar_pdf_jeeves(con, fila, contenido, nombre, corrida_id) -> Item:
         mismo = previo["huella"] == h
         motivo = (f"copia del mismo estado que '{previo['nombre_canonico']}' (mismos renglones, otro archivo)" if mismo else
                   f"conflicto de versión: ya existe el estado de Jeeves {ciclo} ('{previo['nombre_canonico']}') con renglones distintos; no se sobrescribió")
-        _marcar(con, fila["id"], estado="duplicado" if mismo else "rechazado", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo)
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="duplicado" if mismo else "rechazado", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo)
         evento(con, corrida_id, "aviso" if mismo else "rechazo", "DUPLICADO_LOGICO" if mismo else "CONFLICTO_VERSION", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "jeeves", "duplicado" if mismo else "rechazado", "duplicado" if mismo else "rechazados",
                     motivo=motivo, carpeta_destino=f"{BUZON}/Duplicados" if mismo else None, nombre_destino=nombre if mismo else None,
@@ -712,12 +713,12 @@ def _procesar_pdf_jeeves(con, fila, contenido, nombre, corrida_id) -> Item:
                     **base)
     if not ok1:
         motivo = d1.get("texto") or "no cuadra"
-        _marcar(con, fila["id"], estado="no_cuadra", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo, nombre_canonico=canonico)
+        _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="no_cuadra", tipo_detectado="jeeves", periodo=ciclo, motivo=motivo, nombre_canonico=canonico)
         evento(con, corrida_id, "rechazo", "NO_CUADRA", motivo, fila["sha256"])
         return Item(fila["sha256"], nombre, None, "jeeves", "no_cuadra", "rechazados", motivo=motivo, nombre_destino=canonico,
                     instruccion="Vuelvan a descargar el estado de ese ciclo del portal de Jeeves (PDF completo, todas las páginas) y súbanlo.",
                     **base)
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="jeeves", periodo=ciclo, nombre_canonico=canonico,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="jeeves", periodo=ciclo, nombre_canonico=canonico,
             ruta_canonica=f"{carpeta}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"Jeeves {ciclo} V1 ok", fila["sha256"])
     return Item(fila["sha256"], nombre, None, "jeeves", "validado", "copiar", carpeta_destino=carpeta, nombre_destino=canonico, **base)
@@ -806,7 +807,7 @@ def _procesar_csv_jeeves(con, fila, contenido, nombre, meta, corrida_id) -> Item
                              t["tiene_comprobante"], t["comprobantes"], t["tarjeta_nombre"], t["tarjeta"], t["tarjeta_tipo"], t["sat_uuid"],
                              t["sat_uuid_valido"], t["sat_subtotal"], t["sat_tax"], t["sat_total"], t["sat_emisor_rfc"],
                              t["sat_emisor_nombre"], t["sat_status"], _j(t["extra"])))
-    _marcar(con, fila["id"], estado="validado", tipo_detectado="jeeves_csv", nombre_canonico=canonico,
+    _marcar(con, fila["id"], empresa=EMPRESA_FTS, estado="validado", tipo_detectado="jeeves_csv", nombre_canonico=canonico,
             ruta_canonica=f"{carpeta}/{canonico}", motivo=None)
     evento(con, corrida_id, "info", "VALIDADO", f"Jeeves CSV {x.anio}: {nuevas} nuevas, {versiones} con cambios, {repetidas} repetidas",
            fila["sha256"], {"anio": x.anio, "descarga": str(descarga)})
