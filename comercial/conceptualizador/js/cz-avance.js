@@ -48,6 +48,10 @@
     }
     return rubro === undefined ? ab : ab.filter(function (a) { return a.datos && a.datos.rubro === rubro; });
   }
+  /* V1.66 (#50) · la orden ya hecha aunque la base no la tenga en el caso (lo hace CzOrden.derivar; esto es la red si no corrió). */
+  function ordenHecha(H) { return ((H && H.acciones) || []).some(function (a) { return a.tipo === 'crear_borrador' && a.estado === 'hecha' && a.resultado && Number(a.resultado.orden_id) > 0; }); }
+  function esDeshacer(a) { return !!(a && a.datos && a.datos.deshacer === true); }
+  function enviadaH(H) { var c = (H && H.caso) || {}; return c.estado === 'enviada' || ((H && H.acciones) || []).some(function (a) { return a.estado === 'hecha' && (a.tipo === 'enviada' || (a.tipo === 'crear_borrador' && (a.resultado || {}).estado === 'sent')); }); }
   function esVista(a) { return !!(a && a.tipo === 'conjetura' && a.datos && a.datos.campo === 'odoo.vista'); }
   /** ¿Esta conjetura ya no pide nada aunque la base todavía diga `propuesta`? (reemplazada o vista vieja) */
   function yaNoPide(H, a) { return !!(a && a.tipo === 'conjetura' && a.estado === 'propuesta' && intOn('cierre_tarjetas') && abiertas(H).indexOf(a) < 0); }
@@ -116,7 +120,7 @@
     else if (disparo && !mat.length && !cmP && !cmH) sig = { txt: 'Armando el BOM…', espera: true };
     else if (cmP) sig = { txt: ((cmP.datos || {}).actualiza ? 'Actualizar ' + ((cmP.datos.actualiza.folio) || 'machote') : 'Crear machote') + (pendCot ? ' · ' + plural(pendCot, 'pendiente', 'pendientes') : ''), acc: 'machote', id: cmP.id };
     else if (cmH && pendCot) sig = { txt: 'Ver los ' + pendCot + ' pendientes para cotizar', acc: 'ir', a: 'pendientes' };
-    else if (cmH && !c.orden_nombre) sig = { txt: 'Haz la cotización', acc: 'cotiza' };
+    else if (cmH && !c.orden_nombre && !ordenHecha(H)) sig = { txt: 'Haz la cotización', acc: 'cotiza' };
     // Llegó al BOM y el motor todavía no ofreció el machote (casos de antes de V1.36): se le pide con el verbo del método.
     else if (mat.length && !cmH) sig = { txt: 'Armar el machote', acc: 'mandar', texto: 'Arma el machote' };
     // V1.46 (#4) · con el motor trabajando en el caso (p. ej. el «revisa» que busca un aviso), no se ofrece «Haz la cotización»
@@ -125,9 +129,13 @@
       sig = { txt: 'Revisando si hay cambios…', espera: true };
     // V1.53b (#5, 19:36) · con la orden ya en Odoo, el siguiente es el clic que falta: «Actualizar SO…» o «Ya la mandé al cliente».
     if (intOn('pantalla_v153') && c.orden_nombre && (!sig || sig.espera || sig.acc === 'cotiza')) {
-      var pen = ((H && H.acciones) || []).filter(function (a) { return a.estado === 'propuesta' && (a.tipo === 'crear_borrador' || a.tipo === 'enviada'); }).pop();
+      var pen = ((H && H.acciones) || []).filter(function (a) { return a.estado === 'propuesta' && (a.tipo === 'crear_borrador' || a.tipo === 'enviada') && !esDeshacer(a); }).pop();
       if (pen) sig = { txt: pen.tipo === 'enviada' ? 'Ya la mandé al cliente' : (pen.titulo || 'Actualizar ' + c.orden_nombre + ' en Odoo'), acc: 'ir', a: 'accion', id: pen.id };
     }
+    // V1.66 (fts-conceptualizador#50 G) · con el borrador ya en Odoo y sin otro clic pendiente, el siguiente paso es el real: revisar el
+    // PDF, mandarla y marcar «Ya la mandé» (antes: «Haz la cotización» con el borrador hecho, o nada). Enviada: no hay paso de la pantalla.
+    if (c.orden_nombre && (!sig || sig.acc === 'cotiza') && !enviadaH(H))
+      sig = { txt: 'Revisa el PDF de ' + c.orden_nombre + ', mándala y toca «Ya la mandé»', acc: 'ver_cot' };
     // V1.47 (#4 Parte H) · al 100 % el siguiente paso es cerrar el análisis (solo el dueño, de forma explícita); cerrado, se dice.
     var AN = H && H.ultima && H.ultima.verifica && H.ultima.verifica.analisis;
     // V1.52.1 (#5) · con estados_reales: nunca con un trabajo en curso ni con un clic pendiente (cierrePosible). Apagado, lo de V1.51.
@@ -178,7 +186,7 @@
   }
   function clics(H) {
     var c = (H && H.caso) || {}, A = (H && H.acciones) || [], L = [];
-    var prop = function (t) { return A.filter(function (a) { return a.tipo === t && a.estado === 'propuesta'; }).pop(); };
+    var prop = function (t) { return A.filter(function (a) { return a.tipo === t && a.estado === 'propuesta' && !esDeshacer(a); }).pop(); };
     var cmP = prop('crear_machote'), brP = prop('crear_borrador'), env = prop('enviada');
     var espera = abiertas(H).length > 0;
     if (cmP && !espera) L.push({ txt: (cmP.datos || {}).actualiza ? 'Actualizar ' + ((cmP.datos.actualiza.folio) || 'el machote') : 'Crear machote', acc: 'machote', id: cmP.id });
