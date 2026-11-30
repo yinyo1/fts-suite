@@ -10,10 +10,16 @@
  * acceso — y la respuesta es HTTP 403 (401 para una sesión que no vale; 500 para lo del servidor).
  *
  * El filtro del usuario se valida contra LISTAS BLANCAS y viaja al SQL como UN parámetro en base64:
- * nada se concatena. */
+ * nada se concatena.
+ *
+ * EMPRESAS (fts-chats#23). `empresas: ['sfts','llc']` es opcional. FTS LLC es otra empresa: pedirla exige
+ * ADEMÁS el scope suite:direccion (403 EMPRESA_SIN_PERMISO si falta). La llave `empresas` SÓLO entra al
+ * filtro cuando se pidió la LLC con permiso; sin ella, o con sólo 'sfts', el filtro es EXACTAMENTE el de
+ * antes y la respuesta no cambia ni un byte. */
 const ALCANCE = '__ALCANCE__';
 const SORTS = ['fecha','monto','mon','desc','banco','cuenta','ref','tipo','periodo','fuente'];
 const COLS  = ['fecha','monto','mon','desc','banco','cuenta','ref','tipo','periodo','fuente'];
+const SCOPE_LLC = 'suite:direccion';
 function b64std(bytes) {
   const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   let out = '';
@@ -25,7 +31,7 @@ function b64std(bytes) {
   }
   return out;
 }
-function fecha(v) { return (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) ? v : null; }
+function fecha(v) { return (typeof v === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)) ? v : null; }   // [0-9]: sin barras invertidas (se pueden perder al editar por MCP)
 function falla(http, error, clase, mensaje) {
   return [{ json: { ok:false, http:http, cuerpo:{ ok:false, error:error, clase:clase, mensaje:mensaje } } }];
 }
@@ -43,6 +49,11 @@ try {
       v.error === 'TOKEN_EXPIRADO' ? 'La sesión venció. Vuelve a entrar.'
       : scope ? 'Tu cuenta no carga el permiso bancos_data:read.' : 'Sesión no válida. Vuelve a entrar.');
   }
+  // ¿Pidió la LLC? Sólo entonces cambia algo. Sin permiso se niega: nunca se degrada en silencio a Servicios FTS.
+  const pideLLC = Array.isArray(cuerpo.empresas) && cuerpo.empresas.indexOf('llc') >= 0;
+  if (pideLLC && v.scopes.indexOf(SCOPE_LLC) < 0) {
+    return falla(403, 'EMPRESA_SIN_PERMISO', 'sesion', 'Tu cuenta no puede consultar FTS LLC.');
+  }
   const f = {};
   f.desde = fecha(cuerpo.desde);
   f.hasta = fecha(cuerpo.hasta);
@@ -50,10 +61,11 @@ try {
     ? cuerpo.cuentas.filter(c => typeof c === 'string' && /^[a-z0-9-]{1,80}$/.test(c)).slice(0, 50) : null;
   f.texto = typeof cuerpo.texto === 'string' ? cuerpo.texto.trim().slice(0, 100) : '';
   f.tipo = (cuerpo.tipo === 'cargo' || cuerpo.tipo === 'abono') ? cuerpo.tipo : '';
-  f.sort = SORTS.indexOf(cuerpo.sort) >= 0 ? cuerpo.sort : 'fecha';
+  f.sort = (SORTS.indexOf(cuerpo.sort) >= 0 || (pideLLC && cuerpo.sort === 'emp')) ? cuerpo.sort : 'fecha';
   f.dir = Number(cuerpo.dir) === 1 ? 1 : -1;
   const off = Math.floor(Number(cuerpo.offset) || 0);
   f.offset = off > 0 && off < 1000000 ? off : 0;
+  if (pideLLC) f.empresas = cuerpo.empresas.indexOf('sfts') >= 0 ? ['sfts', 'llc'] : ['llc'];
   const json = JSON.stringify(f);
   const bytes = []; for (const ch of unescape(encodeURIComponent(json))) bytes.push(ch.charCodeAt(0));
   const salida = { ok:true, alcance:ALCANCE, actor:v.actor, scopes:v.scopes, filtro:f, filtro_b64:b64std(bytes) };
@@ -61,6 +73,10 @@ try {
     salida.formato = cuerpo.formato === 'filas' ? 'filas' : 'csv';
     const cols = Array.isArray(cuerpo.cols) ? COLS.filter(c => cuerpo.cols.indexOf(c) >= 0) : [];
     salida.cols = cols.length ? cols : ['fecha','monto','mon','desc','banco','cuenta'];
+    if (pideLLC) {   // con la LLC la descarga SIEMPRE lleva Empresa y Moneda
+      if (salida.cols.indexOf('mon') < 0) salida.cols.splice(salida.cols.indexOf('monto') >= 0 ? salida.cols.indexOf('monto') + 1 : salida.cols.length, 0, 'mon');
+      salida.cols = ['emp'].concat(salida.cols);
+    }
   }
   return [{ json: salida }];
 } catch (e) {

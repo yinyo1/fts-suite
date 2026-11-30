@@ -95,6 +95,13 @@
   details.db-mapa table{min-width:0;font-size:12px;margin-top:8px;border-collapse:collapse}
   details.db-mapa td{padding:4px 8px;border-bottom:1px solid var(--linea);white-space:normal}
   details.db-mapa code{font:12px var(--mono);color:var(--tinta)}
+  /* Empresa (fts-chats#23): sólo existe para quien trae suite:direccion; lo arma el script. */
+  .db-f.db-emp button.db-sel{border-color:var(--azul);box-shadow:inset 3px 0 0 var(--azul)}
+  .db-chip{display:inline-block;font-size:11px;font-weight:600;border-radius:10px;padding:1px 8px;border:1px solid var(--linea);background:var(--panel2);color:var(--tinta2);white-space:nowrap}
+  .db-chip.llc{border-color:#b9cdf3;background:#eef4ff;color:#0b3f95}
+  .db-chip.tras{border-color:#e3c98a;background:var(--ambar-bg);color:#7a5200;margin-left:6px}
+  .db-sum.llc{border-left:3px solid var(--azul)}
+  .db-nosuma{font-size:12px;color:var(--tinta2);margin-top:8px}
   @media (max-width:640px){ .db-f{min-width:46%} .db-btns{width:100%;justify-content:flex-end} }
 </style>
 </head>
@@ -146,6 +153,7 @@
   <div class="db-tblbox"><table class="db-tbl" id="tbl"><thead></thead><tbody></tbody></table></div>
   <div class="db-mas" id="mas"></div>
   <div class="db-sums" id="sums"></div>
+  <div class="db-nosuma" id="nosuma" hidden></div>
 
   <details class="db-mapa">
     <summary>ℹ️ Mapa de campos (de dónde sale cada columna)</summary>
@@ -171,7 +179,7 @@
   if (window.__ftsSinAcceso) return;
 
   // Versión visible. DEBE coincidir con finanzas/version.json — el gate lo verifica.
-  var DB_BUILD = 'V1.16';
+  var DB_BUILD = 'V1.17';
   var RUTA = '/webhook/fin/bancos-data';
   var RUTA_EXP = '/webhook/fin/bancos-data-exportar';
   // SheetJS 0.20.3 desde su propio CDN, con integrity (#486): la 0.18.5 de cdnjs tiene dos avisos altos.
@@ -179,6 +187,11 @@
   var XLSX_SRI = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
 
   var ses = window.SuiteAuth.getSession() || {};
+  // EMPRESAS (fts-chats#23). FTS LLC es otra empresa: el selector sólo existe para quien trae suite:direccion.
+  // Sin el permiso NADA de esto corre: la pantalla y el pedido al servidor son los de siempre. Y el servidor
+  // lo vuelve a exigir por su cuenta (403 si alguien pide la LLC sin el permiso).
+  var LLC = window.SuiteAuth.tieneScope('suite:direccion');
+  var EMPN = { sfts: 'Servicios FTS', llc: 'FTS LLC' };
   // Columnas visibles: una preferencia POR USUARIO. Es una llave de DATOS: el armazón no la borra
   // cuando la sesión caduca (se declara intocable abajo).
   var LLAVE_COLS = 'fts_databancos_cols_v1:' + (ses.actor || 'anon');
@@ -208,15 +221,23 @@
   if (!Array.isArray(visible) || !visible.length) visible = COLS.filter(function (c) { return c.def; }).map(function (c) { return c.k; });
   visible = visible.filter(function (k) { return COLS.some(function (c) { return c.k === k; }); });
   function saveCols() { try { localStorage.setItem(LLAVE_COLS, JSON.stringify(visible)); } catch (e) {} }
-  function colsVisibles() { return COLS.filter(function (c) { return visible.indexOf(c.k) >= 0; }); }
+  function colsVisibles() {
+    var cs = COLS.filter(function (c) { return visible.indexOf(c.k) >= 0 || (c.k === 'periodo' && ext()); });
+    // Con la LLC a la vista cada renglón dice su empresa, y el mes del estado va visible (ahí sale el corte de la tarjeta).
+    if (ext()) cs.splice(cs.length && cs[0].k === 'fecha' ? 1 : 0, 0, { k: 'emp', t: 'Empresa' });
+    return cs;
+  }
 
   /* ============ FECHAS (locales: el usuario está en Monterrey) ============ */
   function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   var HOY = new Date();
 
   /* ============ ESTADO ============ */
-  var S = { desde: HOY.getFullYear() + '-01-01', hasta: iso(HOY), txt: '', tipo: '', ctas: null, sort: 'fecha', dir: -1 };
-  var CAT = [], FILAS = [], TOTAL = 0, PORMON = [], ACT = null, CARGADO = false, TURNO = 0;
+  var S = { desde: HOY.getFullYear() + '-01-01', hasta: iso(HOY), txt: '', tipo: '', ctas: null, sort: 'fecha', dir: -1, emps: new Set(['sfts']) };
+  // ext = se pidió algo distinto de «sólo Servicios FTS». Mientras sea false, todo va como antes de existir el selector.
+  function ext() { return LLC && !(S.emps.size === 1 && S.emps.has('sfts')); }
+  function sinEmp() { return LLC && S.emps.size === 0; }
+  var CAT = [], FILAS = [], TOTAL = 0, PORMON = [], ACT = null, CARGADO = false, TURNO = 0, CORTE_LLC = null;
   $('fDesde').value = S.desde; $('fHasta').value = S.hasta;
 
   function todas() { return CAT.length > 0 && S.ctas && S.ctas.size === CAT.length; }
@@ -224,6 +245,7 @@
     var b = { desde: S.desde || null, hasta: S.hasta || null, texto: S.txt, tipo: S.tipo, sort: S.sort, dir: S.dir };
     // Todas = null: así una cuenta que llegue mañana (Jeeves, Payana) entra sola, sin tocar esta pantalla.
     b.cuentas = (!S.ctas || todas()) ? null : Array.from(S.ctas);
+    if (ext()) b.empresas = ['sfts', 'llc'].filter(function (e) { return S.emps.has(e); });
     for (var k in (extra || {})) b[k] = extra[k];
     return b;
   }
@@ -250,7 +272,7 @@
       cb.onchange = function () { if (cb.checked) S.ctas.add(c.cid); else S.ctas.delete(c.cid); cbt.checked = todas(); pintaCtasLbl(); cargar(); };
       l.appendChild(cb);
       var tx = document.createElement('span');
-      tx.innerHTML = esc(c.banco) + ' ' + esc(c.nombre) + ' <small>' + (c.masc ? esc(c.masc) + ' · ' : '') + esc(c.mon) + '</small>';
+      tx.innerHTML = esc(c.banco) + ' ' + esc(c.nombre) + ' <small>' + (c.masc ? esc(c.masc) + ' · ' : '') + esc(c.mon) + (c.emp ? ' · ' + esc(EMPN[c.emp] || c.emp) : '') + '</small>';
       l.appendChild(tx); ctasMenu.appendChild(l);
     });
   }
@@ -258,6 +280,38 @@
     return function () { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true'); };
   }
   $('btnCtas').onclick = abrirCerrar($('btnCtas'), ctasMenu);
+
+  /* ============ SELECTOR DE EMPRESA (sólo con suite:direccion; fts-chats#23) ============ */
+  if (LLC) (function () {
+    var f = document.createElement('div'); f.className = 'db-f db-emp'; f.id = 'fEmp'; f.style.minWidth = '200px';
+    f.innerHTML = '<label>Empresa</label><div class="db-selwrap" id="empWrap">' +
+      '<button type="button" class="db-sel" id="btnEmp" aria-haspopup="true" aria-expanded="false"><span id="empLbl"></span><span class="caret">▾</span></button>' +
+      '<div class="db-menu" id="empMenu" hidden style="left:0;right:auto;min-width:250px"><h4>Empresa</h4>' +
+      '<label><input type="checkbox" data-emp="sfts" checked><span>Servicios FTS (México) <small>MXN y USD</small></span></label>' +
+      '<label><input type="checkbox" data-emp="llc"><span>FTS LLC (USA) <small>USD · Chase</small></span></label></div></div>';
+    var fl = document.querySelector('.db-filters'); fl.insertBefore(f, fl.firstChild);
+    function lbl() {
+      $('empLbl').textContent = S.emps.size === 2 ? 'Las dos empresas' : S.emps.size === 0 ? 'Ninguna' : S.emps.has('llc') ? 'FTS LLC (USA)' : 'Servicios FTS (México)';
+    }
+    Array.prototype.forEach.call(f.querySelectorAll('input[data-emp]'), function (cb) {
+      cb.onchange = function () {
+        if (cb.checked) S.emps.add(cb.getAttribute('data-emp')); else S.emps.delete(cb.getAttribute('data-emp'));
+        // Otra empresa, otras cuentas: la lista se rehace con lo que mande el servidor y arranca en «Todas».
+        CAT = []; S.ctas = null; FILAS = []; TOTAL = 0; PORMON = []; CORTE_LLC = null;
+        if (S.sort === 'emp' && !ext()) { S.sort = 'fecha'; S.dir = -1; }
+        lbl(); pintaCtasLbl(); cargar();
+      };
+    });
+    $('btnEmp').onclick = abrirCerrar($('btnEmp'), $('empMenu'));
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('#empWrap')) { $('empMenu').hidden = true; $('btnEmp').setAttribute('aria-expanded', 'false'); }
+    });
+    lbl();
+    var mapa = document.querySelector('details.db-mapa table');
+    if (mapa) mapa.insertAdjacentHTML('beforeend',
+      '<tr><td><b>Empresa</b></td><td>Servicios FTS (BBVA, Jeeves) o FTS LLC (Chase, en USD). Los totales van por empresa y moneda; nunca se suman entre sí</td></tr>' +
+      '<tr><td><b>Chase</b></td><td><code>v_chase_movimientos</code> de estados validados. En la tarjeta el corte no es fin de mes: va con su fecha de cierre. «Traspaso» = pago de cheques a la tarjeta que el lector cruzó por monto y fecha</td></tr>');
+  })();
   document.addEventListener('click', function (e) {
     if (!e.target.closest('#ctasWrap')) { ctasMenu.hidden = true; $('btnCtas').setAttribute('aria-expanded', 'false'); }
     if (!e.target.closest('#dotsWrap')) { $('menu').hidden = true; $('btnDots').setAttribute('aria-expanded', 'false'); }
@@ -316,8 +370,13 @@
     if (ini) out.push(ini === ant ? ini : ini + ' → ' + ant);
     return out.join(', ');
   }
+  function dmy(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
   function cobertura() {
-    return CAT.map(function (c) { return esc(c.nombre) + (c.masc ? ' ' + esc(c.masc) : '') + ': ' + esc(rangos(c.periodos)); }).join(' · ');
+    return CAT.map(function (c) {
+      // La tarjeta de la LLC no corta a fin de mes: su cobertura se dice con las fechas de cierre.
+      var cob = (c.cortes && c.cortes.length) ? 'cortes ' + dmy(c.cortes[0]) + (c.cortes.length > 1 ? ' → ' + dmy(c.cortes[c.cortes.length - 1]) + ' (' + c.cortes.length + ')' : '') : rangos(c.periodos);
+      return esc(c.nombre) + (c.masc ? ' ' + esc(c.masc) : '') + ': ' + esc(cob);
+    }).join(' · ');
   }
 
   /* ============ RENDER ============ */
@@ -331,7 +390,9 @@
       th.onclick = function () { var k = th.getAttribute('data-k'); if (S.sort === k) S.dir *= -1; else { S.sort = k; S.dir = k === 'fecha' ? -1 : 1; } cargar(); };
     });
     var span = Math.max(cols.length, 1);
-    if (CAT.length && S.ctas && S.ctas.size === 0) {
+    if (sinEmp()) {
+      tbody.innerHTML = '<tr><td colspan="' + span + '"><div class="db-empty">Selecciona al menos una empresa en el filtro de Empresa.</div></td></tr>';
+    } else if (CAT.length && S.ctas && S.ctas.size === 0) {
       tbody.innerHTML = '<tr><td colspan="' + span + '"><div class="db-empty">Selecciona al menos una cuenta en el filtro de Cuentas.</div></td></tr>';
     } else if (!FILAS.length) {
       tbody.innerHTML = '<tr><td colspan="' + span + '"><div class="db-empty">' + (CARGADO ? 'Sin movimientos con este filtro.<br><span class="db-cta">Recuerda la cobertura de la base: ' + cobertura() + '. Lo que falta llega conforme Gerardo cargue el rezago.</span>' : 'Cargando…') + '</div></td></tr>';
@@ -339,21 +400,29 @@
       tbody.innerHTML = FILAS.map(function (r) {
         return '<tr>' + cols.map(function (c) {
           if (c.k === 'monto') return '<td class="num ' + (Number(r.monto) < 0 ? 'neg' : 'pos') + '">' + esc(num(r.monto)) + '</td>';
-          if (c.k === 'desc') return '<td class="desc">' + esc(r.desc) + '</td>';
+          if (c.k === 'desc') return '<td class="desc">' + esc(r.desc) + (r.tras ? '<span class="db-chip tras" title="Pago de cheques a la tarjeta: traspaso entre cuentas propias, no es gasto ni ingreso">Traspaso</span>' : '') + '</td>';
+          if (c.k === 'emp') return '<td><span class="db-chip' + (r.emp === 'llc' ? ' llc' : '') + '">' + esc(EMPN[r.emp] || r.emp || '') + '</span></td>';
+          if (c.k === 'periodo' && r.corte) return '<td>' + esc(r.periodo) + ' · corte ' + esc(dmy(r.corte)) + '</td>';
+          if (c.k === 'tipo' && r.tras) return '<td>' + esc(r.tipo) + ' · traspaso</td>';
           if (c.k === 'fuente') return '<td title="sha256 ' + esc(r.sha || '') + '">' + esc(r.fuente) + '</td>';
           return '<td>' + esc(r[c.k]) + '</td>';
         }).join('') + '</tr>';
       }).join('');
     }
-    var sinCtas = CAT.length && S.ctas && S.ctas.size === 0;
+    var sinCtas = sinEmp() || (CAT.length && S.ctas && S.ctas.size === 0);
     $('count').textContent = sinCtas ? '0 movimientos' : (TOTAL + ' movimientos' + (TOTAL > FILAS.length ? ' (mostrando ' + FILAS.length + '; la descarga lleva todos)' : ''));
     $('mas').innerHTML = (!sinCtas && FILAS.length < TOTAL) ? '<button type="button" id="btnMas">Cargar ' + Math.min(500, TOTAL - FILAS.length) + ' más</button>' : '';
     if ($('btnMas')) $('btnMas').onclick = function () { cargar(true); };
     /* pie: conteo + sumas POR MONEDA, nunca mezcladas (del conjunto filtrado COMPLETO, calculadas en el servidor) */
     $('sums').innerHTML = sinCtas ? '' : PORMON.map(function (o) {
+      // Con la LLC a la vista los totales llegan por EMPRESA y moneda: cada caja es de una empresa y una moneda.
+      if (o.emp) return '<div class="db-sum' + (o.emp === 'llc' ? ' llc' : '') + '" data-emp="' + esc(o.emp) + '" data-mon="' + esc(o.mon) + '"><b>' + esc(EMPN[o.emp] || o.emp) + ' · ' + esc(o.mon) + ' · ' + esc(o.n) + ' mov</b>Abonos ' + esc(fmt(o.abonos, o.mon)) +
+             ' · Cargos ' + esc(fmt(o.cargos, o.mon)) + ' · <b class="neto">Neto ' + esc(fmt(o.neto, o.mon)) + '</b></div>';
       return '<div class="db-sum" data-mon="' + esc(o.mon) + '"><b>' + esc(o.mon) + ' · ' + esc(o.n) + ' mov</b>Abonos ' + esc(fmt(o.abonos, o.mon)) +
              ' · Cargos ' + esc(fmt(o.cargos, o.mon)) + ' · <b class="neto">Neto ' + esc(fmt(o.neto, o.mon)) + '</b></div>';
     }).join('');
+    var ns = $('nosuma');
+    if (ns) { ns.hidden = !(ext() && !sinCtas && PORMON.length > 0); ns.textContent = ns.hidden ? '' : 'Cada total es de una empresa y una moneda. No hay gran total ni conversión de tipo de cambio.'; }
     var dis = sinCtas || !TOTAL;
     $('btnCsv').disabled = dis; $('btnXlsx').disabled = dis;
   }
@@ -375,6 +444,7 @@
   }
 
   async function cargar(mas) {
+    if (sinEmp()) { ++TURNO; P.ocupado(false); CAT = []; FILAS = []; TOTAL = 0; PORMON = []; armaCtasMenu(); pintaCtasLbl(); render(); return; }
     if (CAT.length && S.ctas && S.ctas.size === 0) { FILAS = []; TOTAL = 0; PORMON = []; render(); return; }
     var turno = ++TURNO;
     P.ocupado(true);
@@ -394,12 +464,24 @@
     armaCtasMenu(); pintaCtasLbl();
     FILAS = mas ? FILAS.concat(r.filas || []) : (r.filas || []);
     TOTAL = r.total || 0; PORMON = r.por_moneda || []; ACT = r.actualizado; CARGADO = true;
-    if (ACT) {
-      var t = new Date(ACT);
-      $('stamp').textContent = 'Datos al ' + t.toLocaleString('es-MX', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' (hora de Monterrey)';
+    CORTE_LLC = r.corte_llc || null;
+    if (!ext()) {
+      if (ACT) {
+        var t = new Date(ACT);
+        $('stamp').textContent = 'Datos al ' + t.toLocaleString('es-MX', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' (hora de Monterrey)';
+      }
+      $('cobertura').innerHTML = '⚠️ La base contiene <b>sólo movimientos validados contra su estado de cuenta</b>. Cobertura: ' + cobertura() +
+        '. <b>Chase no vive en esta base</b>: se consulta en Odoo.';
+    } else {
+      // Con la LLC: de Chase no hay hora de carga en la vista; se dice el corte del último estado validado.
+      var st = [];
+      if (ACT) st.push('Servicios FTS: datos al ' + new Date(ACT).toLocaleString('es-MX', { timeZone: 'America/Monterrey', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' (hora de Monterrey)');
+      if (CORTE_LLC) st.push('FTS LLC: último estado validado con corte al ' + dmy(CORTE_LLC));
+      $('stamp').textContent = st.join(' · ') || 'sin datos todavía';
+      $('cobertura').innerHTML = '⚠️ La base contiene <b>sólo movimientos validados contra su estado de cuenta</b>. Cobertura: ' + cobertura() +
+        '. <b>FTS LLC es otra empresa, en dólares</b>: sus totales van aparte y nunca se suman con los de Servicios FTS. ' +
+        'Un mes de Chase que no aparece en la cobertura no está validado. El corte de la tarjeta no es fin de mes: se muestra con su fecha de cierre.';
     }
-    $('cobertura').innerHTML = '⚠️ La base contiene <b>sólo movimientos validados contra su estado de cuenta</b>. Cobertura: ' + cobertura() +
-      '. <b>Chase no vive en esta base</b>: se consulta en Odoo.';
     P.jalado();
     render();
   }
@@ -408,7 +490,7 @@
   /* ============ DESCARGAS: exactamente lo filtrado, con las columnas visibles ============ */
   function nombre(ext) {
     var c = todas() ? 'todas' : Array.from(S.ctas).join('-');
-    return 'data-bancos_' + (S.desde || 'inicio') + '_' + (S.hasta || 'hoy') + '_' + c + '.' + ext;
+    return 'data-bancos_' + (S.desde || 'inicio') + '_' + (S.hasta || 'hoy') + '_' + (window.__dbExt() ? ['sfts', 'llc'].filter(function (e) { return S.emps.has(e); }).join('+') + '_' : '') + c + '.' + ext;
   }
   function colsExport() {
     var k = colsVisibles().map(function (c) { return c.k; });
@@ -439,7 +521,7 @@
       document.head.appendChild(s);
     });
   }
-  var TIT = {}; COLS.forEach(function (c) { TIT[c.k] = c.t; });
+  var TIT = { emp: 'Empresa' }; COLS.forEach(function (c) { TIT[c.k] = c.t; });
   $('btnXlsx').onclick = async function () {
     var b = $('btnXlsx'); ocupadoBtn(b, true);
     var cols = colsExport();
@@ -461,7 +543,8 @@
     bajar(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nombre('xlsx'));
   };
 
-  window.__dataBancos = { S: S, get CAT() { return CAT; }, get FILAS() { return FILAS; }, nombre: nombre, colsExport: colsExport, DB_BUILD: DB_BUILD };
+  window.__dbExt = ext;
+  window.__dataBancos = { LLC: LLC,  S: S, get CAT() { return CAT; }, get FILAS() { return FILAS; }, nombre: nombre, colsExport: colsExport, DB_BUILD: DB_BUILD };
   render();
   cargar();
 })();
