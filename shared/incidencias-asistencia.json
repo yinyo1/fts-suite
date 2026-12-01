@@ -60,9 +60,19 @@
           "hora_propuesta_cst": "2026-11-27 08:00:00",
           "comentario": "No estaba en sistema",
           "accion": "solicitud"
+        },
+        {
+          "paso": 2,
+          "rol": "supervisor",
+          "user_id": 112,
+          "usuario": "Felipe Pérez Guzmán",
+          "timestamp": "2026-12-01T13:06:44.745Z",
+          "hora_propuesta_cst": null,
+          "comentario": "Aprobada entrada",
+          "accion": "aprobado"
         }
       ],
-      "status": "pendiente_supervisor",
+      "status": "pendiente_rh",
       "hora_final_aplicada_utc": null,
       "aplicado_en_odoo": false,
       "department_id": 3,
