@@ -4,7 +4,7 @@
     {
       "id_interno": "INC-AUTO-CIERRE-170-2026-12-03T14-22-53-698Z",
       "tipo": "auto_cierre_pendiente",
-      "status": "pendiente_rh",
+      "status": "aprobada_con_ajuste",
       "fecha_creacion": "2026-12-03T14:22:55.184Z",
       "empleado_id": 170,
       "empleado_nombre": "Ricardo Gómez Avalos",
@@ -14,7 +14,7 @@
       "check_out_aplicado_utc": "2026-12-02 22:38:45",
       "horas_originales": "25.34",
       "motivo": "Auto-cierre por jornada abierta >16h al siguiente check-in del empleado",
-      "tag_disputa_activo": true,
+      "tag_disputa_activo": false,
       "autoincidencia": true,
       "rh_aprobo": null,
       "rh_fecha": null,
@@ -22,7 +22,18 @@
       "department_name": null,
       "supervisor_id": null,
       "supervisor_name": null,
-      "propuestas": []
+      "propuestas": [
+        {
+          "paso": 1,
+          "rol": "rh",
+          "user_id": 63,
+          "usuario": "Magaly Estefanía Pérez García",
+          "timestamp": "2026-12-03T16:35:09.399Z",
+          "hora_propuesta_cst": "17:03",
+          "comentario": "olvido registrar salida el dia 02 de diciembre.",
+          "accion": "ajustado"
+        }
+      ]
     },
     {
       "id_interno": "INC-AUTO-CIERRE-59-2026-12-02T13-28-54-795Z",
