@@ -129,7 +129,7 @@
     {
       "id_interno": "INC-AUTO-CIERRE-169-2026-12-01T13-16-38-057Z",
       "tipo": "auto_cierre_pendiente",
-      "status": "pendiente_rh",
+      "status": "aprobada_tal_cual",
       "fecha_creacion": "2026-12-01T13:16:39.618Z",
       "empleado_id": 169,
       "empleado_nombre": "María Guadalupe Torres Gámez",
@@ -139,7 +139,7 @@
       "check_out_aplicado_utc": "2026-11-30 22:32:32",
       "horas_originales": "24.34",
       "motivo": "Auto-cierre por jornada abierta >16h al siguiente check-in del empleado",
-      "tag_disputa_activo": true,
+      "tag_disputa_activo": false,
       "autoincidencia": true,
       "rh_aprobo": null,
       "rh_fecha": null,
@@ -147,7 +147,18 @@
       "department_name": null,
       "supervisor_id": null,
       "supervisor_name": null,
-      "propuestas": []
+      "propuestas": [
+        {
+          "paso": 1,
+          "rol": "rh",
+          "user_id": 101,
+          "usuario": "Ana Laura Acevedo Flores",
+          "timestamp": "2026-12-04T14:21:21.789Z",
+          "hora_propuesta_cst": "18:00",
+          "comentario": "Incidencia confirmada",
+          "accion": "aprobado"
+        }
+      ]
     },
     {
       "id_interno": "INC-AUTO-CIERRE-124-2026-11-30T13-08-33-398Z",
