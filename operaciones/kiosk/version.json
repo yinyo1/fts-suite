@@ -1,6 +1,6 @@
 {
-  "build": "20261111-kiosk-pin-servidor",
+  "build": "20261204-kiosk-demo-lista-permitidos",
   "modulo": "kiosk",
-  "updated": "2026-11-11",
+  "updated": "2026-12-04",
   "_nota": "build DEBE coincidir con KIOSK_BUILD en js/kiosk.js. Bumpear ambos al mismo string en cada deploy (ver FASE15 Parte 12)."
 }
