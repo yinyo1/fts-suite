@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prototipo · Prospectos vía portales Coupa y Ariba</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f2933;background:#f4f6f8}
+header{background:#14324a;color:#fff;padding:14px 18px}
+header h1{margin:0;font-size:18px}
+header p{margin:4px 0 0;font-size:12px;opacity:.85}
+.aviso{background:#fff7e0;border-left:4px solid #e0a400;padding:8px 18px;font-size:12px}
+.filtros{display:flex;flex-wrap:wrap;gap:10px;padding:12px 18px;background:#fff;border-bottom:1px solid #dde3e8;position:sticky;top:0;z-index:2}
+.filtros label{display:flex;flex-direction:column;font-size:11px;color:#52606d;gap:2px}
+.filtros select,.filtros input{font:inherit;padding:5px 6px;border:1px solid #c5ced6;border-radius:6px;min-width:140px;background:#fff}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px}
+.kpi{background:#fff;border:1px solid #dde3e8;border-radius:8px;padding:6px 10px;font-size:12px}
+.kpi b{font-size:16px;display:block}
+main{padding:0 18px 30px}
+.tabla{width:100%;border-collapse:collapse;background:#fff;border:1px solid #dde3e8}
+.tabla th{background:#eef2f5;text-align:left;font-size:12px;padding:7px 8px;border-bottom:1px solid #dde3e8;white-space:nowrap}
+.tabla td{padding:7px 8px;border-bottom:1px solid #edf0f2;vertical-align:top}
+.tabla tr.fila{cursor:pointer}
+.tabla tr.fila:hover{background:#f7fafc}
+.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
+.n-A{background:#d6f5df;color:#11692c}.n-B{background:#dbeafe;color:#1d4e9e}.n-C{background:#eceff1;color:#52606d}
+.o-cliente_actual{background:#d6f5df;color:#11692c}.o-cotizado_2026{background:#fff1c2;color:#7a5800}
+.o-prospecto_existente{background:#fde2cf;color:#8a3d00}.o-nuevo{background:#eceff1;color:#52606d}
+.sc{color:#a15c00;font-size:11px}
+.det td{background:#fafbfc;font-size:12px}
+.det dl{display:grid;grid-template-columns:170px 1fr;gap:4px 10px;margin:0}
+.det dt{color:#52606d}.det dd{margin:0;word-break:break-word}
+.det a{color:#1d4e9e}
+.vacio{padding:20px;text-align:center;color:#52606d}
+@media (max-width:760px){
+ .tabla thead{display:none}
+ .tabla tr.fila{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px;border-bottom:1px solid #dde3e8}
+ .tabla tr.fila td{border:0;padding:0}
+ .tabla td.c-ind,.tabla td.c-pl{grid-column:1/-1;font-size:12px;color:#52606d}
+ .det dl{grid-template-columns:1fr}
+ .filtros select,.filtros input{min-width:0;width:100%}
+ .filtros label{flex:1 1 45%}
+}
+</style>
+</head>
+<body>
+<header>
+ <h1>Prospectos que compran por Coupa o SAP Ariba (MX / US)</h1>
+ <p>Prototipo para revisión · datos públicos y Odoo de solo lectura al 4-dic-2026 · no conectado al Prospectador</p>
+</header>
+<div class="aviso">Maqueta. Las plantas, plataformas y estatus salen del CSV del issue con su fuente. «Sin confirmar» = el portal &lt;empresa&gt;.coupahost.com existe en DNS pero ninguna fuente pública lo liga a la empresa. Nivel A = evento público vigente (no se encontró ninguno sin login); B = registro abierto; C = solo por invitación.</div>
+<div class="filtros">
+ <label>Buscar<input id="q" placeholder="empresa, planta, industria"></label>
+ <label>Plataforma<select id="f-plat"><option value="">Todas</option><option value="Coupa">Coupa</option><option value="Ariba">Ariba</option></select></label>
+ <label>País<select id="f-pais"><option value="">Todos</option><option value="MX">México</option><option value="US">Estados Unidos</option><option value="sin dato">Sin dato de planta</option></select></label>
+ <label>Nivel de intención<select id="f-niv"><option value="">Todos</option><option>A</option><option>B</option><option>C</option></select></label>
+ <label>Estatus en Odoo<select id="f-odoo"><option value="">Todos</option><option value="cliente_actual">Cliente actual</option><option value="cotizado_2026">Cotizado 2026</option><option value="prospecto_existente">Prospecto existente</option><option value="nuevo">Nuevo</option></select></label>
+ <label>Región prioritaria<select id="f-reg"><option value="">Todas</option><option value="si">Sí</option><option value="no">No</option></select></label>
+ <label>Confirmación<select id="f-conf"><option value="">Todas</option><option value="si">Confirmada</option><option value="sin confirmar">Sin confirmar</option></select></label>
+</div>
+<div class="kpis" id="kpis"></div>
+<main>
+<table class="tabla">
+ <thead><tr><th>Empresa</th><th>Plataforma</th><th>Nivel</th><th>Odoo</th><th>Plantas relevantes</th><th>Industria</th></tr></thead>
+ <tbody id="tb"></tbody>
+</table>
+</main>
+<script>
+var DATOS = /*DATOS*/[];
+var ODOO = {cliente_actual:'Cliente actual',cotizado_2026:'Cotizado 2026',prospecto_existente:'Prospecto existente',nuevo:'Nuevo'};
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function ligas(s){return String(s||'').split(' | ').filter(Boolean).map(function(u){return /^https?:\/\//.test(u)?'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(u.length>90?u.slice(0,90)+'…':u)+'</a>':esc(u);}).join('<br>');}
+function v(id){return document.getElementById(id).value;}
+var abierto = {};
+function pinta(){
+ var q=v('q').toLowerCase(), pl=v('f-plat'), pa=v('f-pais'), ni=v('f-niv'), od=v('f-odoo'), re=v('f-reg'), co=v('f-conf');
+ var r = DATOS.filter(function(d){
+  if(pl && d.plataforma.indexOf(pl)<0) return false;
+  if(pa && d.pais.indexOf(pa)<0) return false;
+  if(ni && d.nivel_intencion!==ni) return false;
+  if(od && d.estatus_odoo!==od) return false;
+  if(re && d.region_prioritaria!==re) return false;
+  if(co && d.plataforma_confirmada!==co) return false;
+  if(q && (d.empresa+' '+d.plantas_mx+' '+d.plantas_us+' '+d.industria).toLowerCase().indexOf(q)<0) return false;
+  return true;});
+ var k={A:0,B:0,C:0}, o={}; r.forEach(function(d){k[d.nivel_intencion]++; o[d.estatus_odoo]=(o[d.estatus_odoo]||0)+1;});
+ document.getElementById('kpis').innerHTML='<div class="kpi"><b>'+r.length+'</b>empresas</div><div class="kpi"><b>'+k.B+'</b>nivel B</div><div class="kpi"><b>'+k.C+'</b>nivel C</div>'+
+  Object.keys(ODOO).map(function(x){return '<div class="kpi"><b>'+(o[x]||0)+'</b>'+ODOO[x]+'</div>';}).join('');
+ var h=''; r.forEach(function(d,i){
+  var pl=[d.plantas_mx,d.plantas_us].filter(Boolean).join(' · ')||'<span class="sc">sin planta con fuente</span>';
+  h+='<tr class="fila" data-e="'+esc(d.empresa)+'"><td><b>'+esc(d.empresa)+'</b>'+(d.region_prioritaria==='si'?' ★':'')+'</td><td>'+esc(d.plataforma)+(d.plataforma_confirmada!=='si'?'<br><span class="sc">sin confirmar</span>':'')+
+   '</td><td><span class="pill n-'+d.nivel_intencion+'">'+d.nivel_intencion+'</span></td><td><span class="pill o-'+d.estatus_odoo+'">'+ODOO[d.estatus_odoo]+'</span></td><td class="c-pl">'+(pl.indexOf('<span')===0?pl:esc(pl))+'</td><td class="c-ind">'+esc(d.industria)+'</td></tr>';
+  if(abierto[d.empresa]) h+='<tr class="det"><td colspan="6"><dl>'+
+   '<dt>Siguiente acción (Rissia)</dt><dd>'+esc(d.siguiente_accion_rissia)+'</dd>'+
+   '<dt>Puestos a buscar</dt><dd>'+esc(d.puestos_a_buscar)+'</dd>'+
+   '<dt>Portal / publicación</dt><dd>'+ligas(d.url_portal_o_publicacion)+'</dd>'+
+   '<dt>Tipo de acceso</dt><dd>'+esc(d.tipo_acceso)+' — '+esc(d.detalle_acceso)+'</dd>'+
+   '<dt>Odoo</dt><dd>'+esc(d.detalle_odoo)+'</dd>'+
+   '<dt>Fuente plataforma</dt><dd>'+ligas(d.fuente_plataforma)+'</dd>'+
+   '<dt>Fuente plantas</dt><dd>'+(ligas(d.fuente_plantas)||'—')+'</dd>'+
+   '</dl></td></tr>';
+ });
+ document.getElementById('tb').innerHTML = h || '<tr><td colspan="6" class="vacio">Ninguna empresa con esos filtros.</td></tr>';
+}
+document.getElementById('tb').addEventListener('click',function(e){var tr=e.target.closest('tr.fila'); if(!tr||e.target.tagName==='A')return; var n=tr.getAttribute('data-e'); abierto[n]=!abierto[n]; pinta();});
+['q','f-plat','f-pais','f-niv','f-odoo','f-reg','f-conf'].forEach(function(id){document.getElementById(id).addEventListener('input',pinta);});
+pinta();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+codigo,titulo_oficial,aplica_a_fts,fuente_url
+72000000,Building and Facility Construction and Maintenance Services (segmento),Sí - segmento base de casi todo FTS,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72150000,Specialized trade construction and maintenance services (familia),Sí - familia principal,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72151500,Electrical system services,Sí - instalación eléctrica industrial,https://usa.databasesets.com/unspsc/class/72151500
+72151502,Electric power system construction service,Sí - sistemas de potencia/distribución,https://usa.databasesets.com/unspsc/class/72151500
+72151506,Switchgear and related devices installation service,Sí - tableros/switchgear,https://usa.databasesets.com/unspsc/class/72151500
+72151507,Electronic controls installation service,Sí - automatización/control,https://usa.databasesets.com/unspsc/class/72151500
+72151508,Computerized controls installation service,Sí - PLC/SCADA,https://usa.databasesets.com/unspsc/class/72151500
+72151501,Lighting installation services,Sí - iluminación industrial,https://usa.databasesets.com/unspsc/class/72151500
+72154400,Pipefitting fabrication and maintenance services,Sí - tubería de proceso,https://usa.databasesets.com/unspsc/class/72154400
+72154401,Pipefitting fabrication service,Sí - fabricación de tubería,https://usa.databasesets.com/unspsc/class/72154400
+72154402,Pipefitting maintenance or repair service,Sí - mantenimiento de tubería,https://usa.databasesets.com/unspsc/class/72154400
+72151100,Plumbing construction services,Parcial - tubería de servicios (no proceso),https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72154200,Instrumentation installation maintenance and repair services,Sí - instrumentación,https://usa.databasesets.com/unspsc/class/72154200
+72154201,Instrument or meter maintenance and repair service,Sí - instrumentación,https://usa.databasesets.com/unspsc/class/72154200
+81102700,Instrumented control systems design and engineering services,Sí - ingeniería de control,https://usa.databasesets.com/unspsc/class/81102700
+81102702,Process control system design and engineering service,Sí - ingeniería de control de proceso,https://usa.databasesets.com/unspsc/class/81102700
+72152900,Structural steel erection services,Sí - estructuras/mezzanines,https://usa.databasesets.com/unspsc/class/72152900
+72152905,Structural iron work service,Sí - estructura metálica,https://usa.databasesets.com/unspsc/class/72152900
+73181900,Welding and brazing and soldering services,Sí - soldadura (complementario),https://usa.databasesets.com/unspsc/class/73181900
+72151800,Machine installation and maintenance and repair services,Sí - instalación de maquinaria (millwright),https://usa.databasesets.com/unspsc/class/72151800
+72154500,Heavy equipment installation and maintenance services,Sí - instalación de equipo pesado,https://usa.databasesets.com/unspsc/class/72154500
+72153400,Rigging and scaffolding services,Sí - maniobras/rigging en montajes,https://usa.databasesets.com/unspsc/class/72153400
+72154300,Motive and electrical power generation equipment maintenance and repair services,Sí - motores (72154302 Motor installation and maintenance),https://usa.databasesets.com/unspsc/class/72154300
+72154100,Distribution and conditioning system equipment maintenance and repair services,"Parcial - bombas, compresores, válvulas",https://usa.databasesets.com/unspsc/class/72154100
+73152100,Manufacturing equipment maintenance and repair services,Sí - mantenimiento de planta,https://usa.databasesets.com/unspsc/class/73152100
+73152108,Electrical equipment maintenance and repair service,Sí - mantenimiento eléctrico de planta,https://usa.databasesets.com/unspsc/class/73152100
+72101500,Building maintenance and repair services,Parcial - mantenimiento de edificio,https://usa.databasesets.com/unspsc/class/72101500
+72121500,Industrial plant construction services,Sí - EPC/obra de planta industrial,https://usa.databasesets.com/unspsc/class/72121500
+72154000,Specialty building and trades services,"Parcial - ej. 72154009 dock equipment, 72154011 epoxy",https://usa.databasesets.com/unspsc/class/72154000
+81101700,Electrical and electronic engineering,Sí - ingeniería eléctrica (81101701),https://usa.databasesets.com/unspsc/class/81101700
+81101600,Mechanical engineering,Parcial - ingeniería mecánica,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72102900,Facility maintenance and repair services,No - sus commodities son jardinería/nieve,https://usa.databasesets.com/unspsc/class/72102900
+72151900,Masonry and stonework services,No - mampostería,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72152400,Window and door installation and erection services,No,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72153600,Interior finishing and furnishing and remodeling services,No,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+81101500,Civil engineering,No (salvo ingeniería civil de soporte),https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
+72141100,Infrastructure building and surfacing and paving services,No,https://www.doa.nc.gov/documents/commodity-codes/unspsc-commodity-codes/open
