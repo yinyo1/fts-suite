@@ -8,7 +8,7 @@
 <script src="../../lib/jerarquia.js?v=20261111-jer1"></script>
 <script>
   (function(){
-    const BUILD_DATE = '20261111-pi-jerarquia-v1';
+    const BUILD_DATE = '20261204-pi-dos-origenes';
     window.BUILD_DATE = BUILD_DATE;
   })();
 </script>
@@ -298,7 +298,7 @@
   <a class="pi-back" href="../index.html">← Mi Perfil</a>
   <div class="pi-title-wrap">
     <span class="pi-title">⚖️ Panel de Incidencias</span>
-    <span class="pi-build">build 20261111-pi-jerarquia-v1</span>
+    <span class="pi-build">build 20261204-pi-dos-origenes</span>
   </div>
   <div class="pi-user">
     <span id="pi-user-nombre">—</span>
@@ -452,6 +452,18 @@ function flagPara(v){
   }
   return false;
 }
+// empleados-master.json lo reescribe n8n varias veces al día. En Cloudflare Pages ese archivo
+// NO dispara publicación (watch paths), así que la copia del propio sitio puede quedar atrasada:
+// primero la fuente (raw de main, ~5 min de caché) y, si no se alcanza, la copia del sitio.
+async function leerEmpleadosMaster(){
+  const t = Date.now();
+  try {
+    const sig = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(6000) : undefined;
+    const r = await fetch('https://raw.githubusercontent.com/yinyo1/fts-suite/main/shared/config/empleados-master.json?t=' + t, { cache: 'no-store', signal: sig });
+    if (r.ok) return r;
+  } catch(e){}
+  return fetch('../../config/empleados-master.json?t=' + t, { cache: 'no-store' });
+}
 async function cargarJerarquia(){
   _jer = null;
   if (!_jerV1 || !window.FTSJerarquia) return;
@@ -459,7 +471,7 @@ async function cargarJerarquia(){
     const tok = window.SuiteAuth && SuiteAuth.getToken();
     if (!tok) return;
     const [rm, ra] = await Promise.all([
-      fetch('../../config/empleados-master.json?t=' + Date.now(), { cache: 'no-store' }),
+      leerEmpleadosMaster(),
       fetch(APROBADORES_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ token: tok }) })
     ]);
     if (!rm.ok || !ra.ok) return;

@@ -9,6 +9,21 @@
   const SESSION_KEY = 'fts_session';
   const INACTIVITY_TIMEOUT = 30 * 60 * 1000; // 30 min
 
+  // ─── Raíz de la suite, calculada en UN solo lugar ───
+  // La suite se sirve en dos orígenes a la vez: yinyo1.github.io/fts-suite/ (GitHub Pages)
+  // y la raíz de un dominio propio (Cloudflare Pages). La raíz sale de la URL de ESTE
+  // archivo (<raíz>/shared/auth-suite.js), así no depende de cómo se llame la carpeta.
+  // Respaldo, si el navegador no da currentScript: el prefijo /fts-suite/ o '/'.
+  const SUITE_BASE = (function(){
+    try {
+      const src = document.currentScript && document.currentScript.src;
+      const i = src ? src.lastIndexOf('/shared/auth-suite.js') : -1;
+      if (i >= 0) return src.substring(0, i + 1);
+    } catch(e){}
+    const p = window.location.pathname, j = p.indexOf('/fts-suite/');
+    return j >= 0 ? p.substring(0, j + '/fts-suite/'.length) : '/';
+  })();
+
   // ─── Hash SHA-256 con Web Crypto ───
   async function hashPassword(password){
     const enc = new TextEncoder();
@@ -153,12 +168,8 @@
     if(window._inactivityTimer) clearTimeout(window._inactivityTimer);
     window._inactivityTimer = setTimeout(function(){
       logout();
-      // Redirigir al launcher raíz de la suite
-      const path = window.location.pathname;
-      const root = path.includes('/fts-suite/')
-        ? path.substring(0, path.indexOf('/fts-suite/') + '/fts-suite/'.length)
-        : '/';
-      window.location.href = root + 'index.html';
+      // Redirigir al launcher raíz de la suite (vale en github.io/fts-suite/ y en la raíz de un dominio)
+      window.location.href = SUITE_BASE + 'index.html';
     }, INACTIVITY_TIMEOUT);
   }
 

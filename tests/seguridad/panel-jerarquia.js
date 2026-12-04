@@ -74,7 +74,14 @@ async function caso(browser, base, o) {
   page.on('pageerror', e => errores.push(String(e)));
   page.on('dialog', d => { alertas.push(d.message()); d.accept(); });
   await page.route('**/shared/public-config.json*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ login_dual_v1: true, incidencias_suite_v1: true, incidencias_jerarquia_v1: o.flag }) }));
-  await page.route('**/shared/config/empleados-master.json*', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(MASTER) }));
+  // empleados-master se lee primero de la fuente (raw de main) y, si no se alcanza, de la copia del sitio
+  // (en Cloudflare Pages ese archivo no dispara publicación). Se anota de dónde salió.
+  const fuentes = [];
+  await page.route('**/shared/config/empleados-master.json*', r => {
+    const raw = r.request().url().indexOf('raw.githubusercontent.com') >= 0; fuentes.push(raw ? 'raw' : 'sitio');
+    if (raw && o.master === 'raw-falla') return r.abort('failed');
+    return r.fulfill({ contentType: 'application/json', body: JSON.stringify(MASTER) });
+  });
   await page.route('**/webhook/panel/aprobadores', r => o.aprobadores === 'falla' ? r.fulfill({ status: 502, body: '' }) : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, con_cuenta: o.aprobadores }) }));
   await page.route('**/webhook/panel/derivar-roles*', r => { const id = Number(new URL(r.request().url()).searchParams.get('empleado_id'));
     r.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, empleado_id: id, empleado_nombre: 'ZZ ' + id, department_name: 'Operaciones', roles_derivados: ROLES[id] || [] }) }); });
@@ -102,7 +109,7 @@ async function caso(browser, base, o) {
     await page.fill('#pi-acc-comentario', 'Aprobado en prueba ZZ de jerarquía'); await page.click('#pi-acc-confirmar'); await page.waitForTimeout(500);
   }
   await ctx.close();
-  return { fuera, tabs, porTab, chips, errores, alertas, resolver };
+  return { fuera, tabs, porTab, chips, errores, alertas, resolver, fuentes };
 }
 
 (async () => {
@@ -124,6 +131,7 @@ async function caso(browser, base, o) {
     console.log('4 · PRENDIDO, el supervisor NO tiene cuenta → escala al gerente');
     r = await caso(browser, base, { flag: FLAG, yo: 900203, scopes: SC, aprobadores: [900203, 900204, 900205], captura: 'jer-escalada', actuar: { tab: 'supervisor' } }); errs.push(...r.errores);
     chk('el gerente la ve, con chip «Escalada»', (r.porTab.supervisor || []).indexOf('ZZJ-1') >= 0 && r.chips.supervisor >= 1, r);
+    chk('empleados-master salió de la fuente (raw de main), no de la copia del sitio', r.fuentes[0] === 'raw' && r.fuentes.indexOf('sitio') < 0, r.fuentes);
     chk('el gerente no ve la suya', (r.porTab.supervisor || []).indexOf('ZZJ-2') < 0, r.porTab);
     chk('aprueba como supervisor (el resolver lo pasa a RH)', r.resolver.length === 1 && r.resolver[0].rol_ejecutor === 'supervisor' && r.resolver[0].empleado_ejecutor_id === 900203 && r.resolver[0].id_interno === 'ZZJ-1', r.resolver);
     r = await caso(browser, base, { flag: FLAG, yo: 900202, scopes: SC, aprobadores: [900203, 900204, 900205] }); errs.push(...r.errores);
@@ -135,6 +143,11 @@ async function caso(browser, base, o) {
     chk('RH la mueve como supervisor (no se atora)', r.resolver.length === 1 && r.resolver[0].rol_ejecutor === 'supervisor', r.resolver);
     r = await caso(browser, base, { flag: false, yo: 900205, scopes: SC, aprobadores: [900204, 900205] }); errs.push(...r.errores);
     chk('APAGADO, RH no ve la escalada (como antes)', (r.porTab.rh || []).indexOf('ZZJ-1') < 0, r.porTab);
+
+    console.log('5b · PRENDIDO, raw.githubusercontent no se alcanza → usa la copia del sitio y escala igual');
+    r = await caso(browser, base, { flag: FLAG, yo: 900203, scopes: SC, aprobadores: [900203, 900204, 900205], master: 'raw-falla' }); errs.push(...r.errores);
+    chk('sin raw, cae a la copia del sitio', JSON.stringify(r.fuentes.slice(0, 2)) === '["raw","sitio"]', r.fuentes);
+    chk('y el gerente la sigue viendo escalada', (r.porTab.supervisor || []).indexOf('ZZJ-1') >= 0 && r.chips.supervisor >= 1, r.porTab);
 
     console.log('6 · PRENDIDO pero panel/aprobadores falla → como antes, nunca esconde');
     r = await caso(browser, base, { flag: FLAG, yo: 900202, scopes: SC, aprobadores: 'falla' }); errs.push(...r.errores);
