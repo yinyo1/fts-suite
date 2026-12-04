@@ -1,6 +1,11 @@
 {
-  "version": "V1.66.2",
+  "version": "V1.68",
   "historial": [
+    {
+      "version": "V1.68",
+      "fecha": "2026-12-04",
+      "nota": "fts-conceptualizador (V1.68, D261): un delegado del dueño (puede_mover, detrás de decide_delegado_v168) ya ve activos los botones que deciden en el caso ajeno —corregir un supuesto, confirmar, pausar, cerrar, el rayito, la ciudad y el PDF— porque la pantalla usa `puede_decidir` de la base (db 0090). Renombrar, archivar y ceder siguen siendo solo del dueño o del admin."
+    },
     {
       "version": "V1.66.2",
       "fecha": "2026-11-30",
