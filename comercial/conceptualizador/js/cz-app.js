@@ -41,7 +41,7 @@
  */
 (function (G) {
   'use strict';
-  var VERSION = 'V1.66.2';
+  var VERSION = 'V1.68';
   /* V1.49 (#4) · notas de voz en cualquier idioma. El motor guarda el ORIGINAL (en el idioma en que se habló) y, si no es el
    * idioma del dueño del caso, la traducción DEBAJO con «— Traducción (inglés → español) —». Una transcripción que whisper no
    * entendió bien empieza con «⚠ Transcripción dudosa: »: el motor no la toma como decreto ni instrucción y pregunta. */
@@ -304,7 +304,7 @@
     var L = todasLasSesiones().filter(function (c) {
       if (ST.archivadas !== archivada(c)) return false;
       if (MP && MP.modo() === 'mios' && !esMio(c)) return false;
-      if (ST.meToca && !(Number(c.acciones) > 0 && c.puede_editar !== false)) return false;   // V1.51 · barra «Me toca»
+      if (ST.meToca && !(Number(c.acciones) > 0 && (c.puede_editar !== false || c.puede_decidir === true))) return false;   // V1.51 · barra «Me toca»
       if (!deSesion(c)) return false;
       if (b && sinAcento((c.titulo || '') + ' ' + (c.cliente || '')).indexOf(b) < 0) return false;
       if (ST.archivadas) return true;
@@ -374,7 +374,7 @@
       (c.fijado ? '<span title="Fijada arriba (solo en tu lista)" aria-label="Fijada">' + ico('fijar', 'xs') + '</span>' : '') +
       (x && x.monto ? '<span class="m">' + esc(x.monto) + '</span>' : x && x.sinMonto ? '<span class="m sin">sin monto</span>' : '') +
       // V1.51 · A · globitos: verde = mensajes del agente sin leer; ámbar con ⏳ = decisiones que te tocan (tus casos).
-      (G.ChatWA ? G.ChatWA.globitos({ sinLeer: Number(c.sin_leer) || 0, teToca: c.puede_editar === false ? 0 : nAcc,
+      (G.ChatWA ? G.ChatWA.globitos({ sinLeer: Number(c.sin_leer) || 0, teToca: c.puede_editar === false && c.puede_decidir !== true ? 0 : nAcc,
         explicacion: { sinLeer: function (n) { return n + ' mensaje' + (n === 1 ? '' : 's') + ' del agente que no has abierto'; },
           teToca: function (n) { return n + ' decisi' + (n === 1 ? 'ón' : 'ones') + ' esperando tu clic (conjeturas, conceptos o botones)'; } } })
         : (nAcc ? '<span class="badge" title="Botones esperando tu decisión">' + nAcc + '</span>' : '')) + '</span></div></div>' +
@@ -1351,7 +1351,11 @@
     if (x) return CI.nombre(x);
     return conCiudad(c) || (c && c.estado === 'local') ? 'ciudad por confirmar' : '';
   }
-  function mia(c) { var s = sesionDe(ST.sel) || {}; return s.puede_editar === true || (c && c.autor && c.autor === yo()); }
+  // V1.68 (#D261) · decidir en el caso (corregir, confirmar, pausar, el rayito) lo da la base en `puede_decidir`: el dueño, el admin o un
+  // delegado del dueño (puede_decidir_caso, db 0090). Renombrar, archivar y ceder siguen en `puede_editar` (accionesDe), que no cambia.
+  function decide(c) { var h = ST.hilo && ST.hilo.caso; return !!c && (c.puede_editar === true || c.puede_decidir === true ||
+    (!!h && !!c.id && h.id === c.id && h.puede_decidir === true)); }
+  function mia(c) { var s = sesionDe(ST.sel) || {}; return decide(s) || (c && c.autor && c.autor === yo()); }
   /** Franja discreta: «¿El proyecto es en X? Sí · Cambiar» (prellenada sin confirmar) o «Falta la ciudad» (sin ciudad). */
   async function confirmarCiudad() {
     var c = ST.hilo && ST.hilo.caso; if (!c) return;
@@ -2227,7 +2231,7 @@
     if (x.k !== 'cerrado') b.push('<button type="button" class="bt" data-ag="cierra">🔒 Ya está todo ok</button>');
     else b.push('<button type="button" class="bt si" data-ag="reabre">↺ Reabrir</button>');
     var v = enMenu(btn, '<div class="pop-ag"><b>' + x.e + ' ' + esc(x.t) + '</b><p>' + esc(x.p) + '</p><div class="acc">' + b.join('').replace(/<button /g, puede ? '<button ' : '<button disabled ') + '</div>' +
-      '<small>' + (puede ? 'Solo el dueño del caso o Esteban ven estos botones activos.' : 'Solo el dueño del caso (' + esc(nombreAgente(c.autor)) + ') o Esteban pueden cambiar esto.') + '</small></div>');
+      '<small>' + (puede ? (c.autor && c.autor !== yo() && !ST.admin && c.puede_editar !== true ? 'Los ves activos como delegado de ' + esc(nombreAgente(c.autor)) + '.' : 'Solo el dueño del caso o Esteban ven estos botones activos.') : 'Solo el dueño del caso (' + esc(nombreAgente(c.autor)) + ') o Esteban pueden cambiar esto.') + '</small></div>');
     $$('[data-ag]', v).forEach(function (bt) { bt.onclick = function () {
       cerrarVelo(); var a = bt.dataset.ag;
       if (a === 'pausa') return pedirRazonAg('pausa');
@@ -2240,7 +2244,7 @@
   function menuChat(btn) {
     var c = sesionDe(ST.sel) || casoActual() || {};
     var A = accionesDe(c), abierta = c.estado === 'abierto' || c.estado === 'enviada';
-    var H = ST.hilo, cs = (H && H.caso) || {}, hayM = !!(cs.machote_id || cs.machote_folio), mia = c.puede_editar === true;
+    var H = ST.hilo, cs = (H && H.caso) || {}, hayM = !!(cs.machote_id || cs.machote_folio), mia = decide(c);
     var md = modoDisparo();
     var cx = ciudadDe(cs.id ? cs : c);
     var V = (md === 'acompanamiento' ? '<button data-a="disparo" class="destaca">' + ico('disparo', 's') + '<span>' + esc(MODOS[md].boton) + '<small>Te pido confirmación antes de mandarlo</small></span></button>' +
