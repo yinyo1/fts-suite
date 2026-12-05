@@ -162,6 +162,11 @@ async function fotos(page, nombre) {
     check('carga el roster real (mock)', await page.evaluate(() => K.empleados.length === 1 && K.empleados[0].id === 9101));
   });
 
+  await escenario(browser, 'Demo prendido a mano EN EL DOMINIO PROPIO (suite.fulltechnologysystems.com): nunca', { demo: true, host: 'https://suite.fulltechnologysystems.com' }, async (page) => {
+    check('demoMode apagado', await page.evaluate(() => K.config.demoMode === false));
+    check('carga el roster real (mock)', await page.evaluate(() => K.empleados.length === 1 && K.empleados[0].id === 9101));
+  });
+
   await escenario(browser, 'Sin ops_demo_mode y sin URL de n8n guardada: NO cae en demo', { demo: false }, async (page) => {
     check('demoMode apagado', await page.evaluate(() => K.config.demoMode === false));
   });

@@ -1,7 +1,7 @@
 // ═══ FTS Kiosk — Lógica principal ═══
 // Script clásico, estado global compartido
 
-const KIOSK_BUILD = '20261111-kiosk-pin-servidor';
+const KIOSK_BUILD = '20261204-kiosk-demo-lista-permitidos';
 console.log('[kiosk] build:', KIOSK_BUILD);
 window.KIOSK_BUILD = KIOSK_BUILD;
 // PR-7: auto version-check — si el navegador sirve un bundle viejo cacheado
@@ -37,9 +37,14 @@ const K = {
 // n8n. En demo la checada solo se escribía en consola: la pantalla decía ✓ y no llegaba nada
 // a Odoo. Ahora: solo con `ops_demo_mode === '1'` puesto a mano Y fuera del dominio de
 // producción. En producción NUNCA, aunque alguien lo prenda en la configuración.
+// Lista de PERMITIDOS, no de prohibidos: antes solo se bloqueaba 'yinyo1.github.io' y cualquier
+// otro dominio (p.ej. el dominio propio de la suite) dejaba prender el demo. Ahora el demo solo
+// existe en la máquina de quien desarrolla (localhost, 127.0.0.1, file://) o en un dominio de
+// prueba (*.local, *.test). Todo lo demás es producción, se llame como se llame.
 function kioskDemoPermitido(){
-  var h = (location && location.hostname) || '';
-  return h !== 'yinyo1.github.io';
+  var h = String((location && location.hostname) || '').toLowerCase();
+  if(h === '' || h === 'localhost' || h === '127.0.0.1' || h === '[::1]') return true;
+  return /\.(local|test)$/.test(h);
 }
 window.kioskDemoPermitido = kioskDemoPermitido;
 
