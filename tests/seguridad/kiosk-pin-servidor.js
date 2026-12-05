@@ -28,7 +28,7 @@ async function escenario(browser, nombre, o, fn) {
   pub.n8n_url = 'https://n8n.prueba.local';
   await ctx.addInitScript(o => { localStorage.setItem('ops_demo_mode', o.demo ? '1' : '0'); localStorage.setItem('ops_n8n_url', 'https://n8n.prueba.local'); }, { demo: !!o.demo });
   await ctx.route(host + '/**', r => {
-    const u = new URL(r.request().url()); let rel = decodeURIComponent(u.pathname).replace(/^\/fts-suite/, '');
+    const u = new URL(r.request().url()); const pre = process.env.FTS_PREFIJO === undefined ? '/fts-suite' : process.env.FTS_PREFIJO.replace(/\/$/, ''); const crudo = decodeURIComponent(u.pathname); if (pre && !crudo.startsWith(pre + '/')) return r.fulfill({ status: 404, body: '' }); let rel = crudo.slice(pre.length);
     const p = path.join(RAIZ, rel);
     if (!p.startsWith(RAIZ) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: '' });
     return r.fulfill({ status: 200, contentType: T[path.extname(p)] || 'application/octet-stream', body: fs.readFileSync(p) });
@@ -58,7 +58,7 @@ async function escenario(browser, nombre, o, fn) {
   const page = await ctx.newPage();
   page.on('pageerror', e => errs.push(e.message));
   page.on('console', m => consola.push(m.text()));
-  await page.goto(host + '/fts-suite/operaciones/kiosk/index.html');
+  await page.goto(host + (process.env.FTS_PREFIJO === undefined ? '/fts-suite' : process.env.FTS_PREFIJO.replace(/\/$/, '')) + '/operaciones/kiosk/index.html');
   await page.waitForFunction(() => typeof K !== 'undefined' && K.empleadosState === 'ok', null, { timeout: 15000 });
   try { await fn(page, posts); } catch (e) { check('el escenario terminó sin excepción', false, e.message.split('\n')[0]); }
   check('cero errores de JavaScript', errs.length === 0, errs.join(' | '));

@@ -1,0 +1,16 @@
+# Redirecciones de Cloudflare Pages (este archivo lo ignora GitHub Pages).
+#
+# Hoy está vacío a propósito: no hay ninguna redirección activa.
+# Sirve para cuando se mueva una carpeta y haya ligas guardadas (accesos directos de
+# kioskos, favoritos, QR impresos) que apunten a la ruta vieja.
+#
+# Formato, una regla por renglón:   <ruta vieja>  <ruta nueva>  <código>
+#   · 301 = permanente (el navegador la recuerda). 302 = temporal.
+#   · Un solo * por regla; en el destino se usa :splat.
+#   · Gana la PRIMERA regla que coincida: lo específico va arriba.
+#
+# Ejemplo (si el kiosko se moviera de /operaciones/kiosk/ a /kiosk/):
+#   /operaciones/kiosk/*   /kiosk/:splat   301
+#
+# OJO: esto solo aplica en Cloudflare. En GitHub Pages hay que dejar además una página de
+# redirección en la ruta vieja. Procedimiento completo en README.md, «Mover una carpeta».

@@ -512,7 +512,9 @@ async function runDiag(){
 
   // Sección 14 — Páginas críticas
   section('PÁGINAS CRÍTICAS');
-  const PAGES_BASE = 'https://yinyo1.github.io/fts-suite';
+  // El sitio desde el que se abrió este diagnóstico (github.io/fts-suite o la raíz del dominio propio).
+  // diagnostico.html vive en la raíz de la suite.
+  const PAGES_BASE = new URL('./', window.location.href).href.replace(/\/$/, '');
   const pages = [
     { name:'index.html (launcher)',            path:'/',                                     check: function(t){ return t.includes('FTS'); } },
     { name:'config-master.html',               path:'/shared/admin/config-master.html',      check: function(t){ return t.includes('Config Master'); } },
