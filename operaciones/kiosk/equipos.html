@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Equipos del kiosko — FTS</title>
+<!-- fts-chats#28 · Aprobar y dar de baja equipos de kiosko. Sólo camino nuevo, sólo con kiosko:aprobar_equipo
+     (Esteban y Ana Acevedo). La decisión la toma el servidor (chats.dispositivo_api) y guarda quién aprobó. -->
+<script>window.EQ_BUILD = '20261205-kiosk-equipos';</script>
+<style>
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafafa;color:#1a1a1a}
+  header{background:#fff;border-bottom:1px solid #e0e0e0;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  h1{font-size:18px;margin:0}
+  main{max-width:860px;margin:0 auto;padding:16px}
+  .eq{background:#fff;border:1px solid #e0e0e0;border-radius:12px;padding:14px;margin-bottom:10px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+  .eq b{font-size:15px}
+  .meta{font-size:12px;color:#666;margin-top:4px;line-height:1.5}
+  .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:10px;margin-left:6px}
+  .pendiente{background:#fff4ce;color:#8a6100}.aprobado{background:#dff6dd;color:#107C10}
+  button{padding:9px 14px;border-radius:8px;border:0;font-size:14px;cursor:pointer;font-family:inherit}
+  .ok{background:#107C10;color:#fff}.baja{background:#f0f0f0;border:1px solid #ccc}
+  #msg{font-size:14px;color:#555;margin:8px 0 14px;min-height:18px}
+  small{color:#888}
+</style>
+</head>
+<body>
+<header><h1>Equipos del kiosko</h1><small id="quien"></small></header>
+<main>
+  <div id="msg">Cargando…</div>
+  <div id="lista"></div>
+  <small id="build"></small>
+</main>
+<script src="../../shared/camino.js"></script>
+<script src="../../shared/auth-jwt.js"></script>
+<script src="../../shared/kiosko-sesion/cliente.js"></script>
+<script>
+'use strict';
+(function(){
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function fecha(s){ if(!s) return '—'; var d = new Date(s); return isNaN(d) ? '—' : d.toLocaleString('es-MX', { timeZone:'America/Monterrey', dateStyle:'short', timeStyle:'short' }); }
+  $('build').textContent = 'build ' + window.EQ_BUILD;
+
+  async function cargar(){
+    $('msg').textContent = 'Cargando…';
+    var r = await SesionEquipo.administrar('listar');
+    if(!r || r.ok !== true){ $('msg').textContent = SesionEquipo.mensaje(r && r.error); $('lista').innerHTML = ''; return; }
+    var eqs = r.equipos || [];
+    $('msg').textContent = eqs.length ? (eqs.filter(function(e){ return e.estado === 'pendiente'; }).length + ' pendiente(s) de ' + eqs.length + ' equipo(s) vigentes.') : 'No hay equipos registrados.';
+    $('lista').innerHTML = eqs.map(function(e){
+      return '<div class="eq"><div><b>' + esc(e.nombre_equipo) + '</b><span class="chip ' + esc(e.estado) + '">' + esc(e.estado) + '</span>' +
+        '<div class="meta">Cuenta: ' + esc(e.username) + ' · ' + (e.tipo === 'kiosko_general' ? 'kiosko general' : 'personal') +
+        '<br>Registrado: ' + fecha(e.creado_en) + ' · Último uso: ' + fecha(e.ultimo_uso) + ' · Vence: ' + fecha(e.vence_en) +
+        (e.aprobado_por ? '<br>Aprobó: ' + esc(e.aprobado_por) + ' el ' + fecha(e.aprobado_en) : '') + '</div></div>' +
+        '<div>' + (e.estado === 'pendiente' ? '<button class="ok" data-a="aprobar" data-id="' + esc(e.id) + '">Aprobar</button> ' : '') +
+        '<button class="baja" data-a="revocar" data-id="' + esc(e.id) + '">Dar de baja</button></div></div>';
+    }).join('');
+  }
+
+  $('lista').addEventListener('click', async function(ev){
+    var b = ev.target.closest('button[data-a]'); if(!b) return;
+    var acc = b.getAttribute('data-a'), id = b.getAttribute('data-id');
+    if(acc === 'revocar' && !confirm('¿Dar de baja este equipo? Tendrá que volver a entrar y, si es kiosko general, ser aprobado otra vez.')) return;
+    b.disabled = true;
+    var r = await SesionEquipo.administrar(acc, { dispositivo_id: id, motivo: acc === 'revocar' ? 'baja desde equipos.html' : '' });
+    if(!r || r.ok !== true) alert(SesionEquipo.mensaje(r && r.error));
+    cargar();
+  });
+
+  if(!(window.FTSCamino && FTSCamino.esNuevo())){
+    $('msg').textContent = 'Esta página sólo funciona en suite.fulltechnologysystems.com.';
+    return;
+  }
+  SesionEquipo.asegurar({ titulo: 'Equipos del kiosko', scopeRequerido: 'kiosko:aprobar_equipo' }).then(function(s){
+    $('quien').textContent = (s && s.usuario) ? ('👤 ' + s.usuario.nombre) : '';
+    cargar();
+  });
+})();
+</script>
+</body>
+</html>

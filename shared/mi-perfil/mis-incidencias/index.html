@@ -7,7 +7,7 @@
 <script>
   // Cache busting + BUILD_DATE expuesto a window.
   (function() {
-    const BUILD_DATE = '20260428-mis-incidencias-v4-cache';
+    const BUILD_DATE = '20261205-mis-incidencias-sesion-equipo';
     window.BUILD_DATE = BUILD_DATE;
   })();
 </script>
@@ -263,7 +263,7 @@
   <a class="mi-back" href="../index.html">← Mi Perfil</a>
   <div class="mi-title-wrap">
     <span class="mi-title">📋 Mis Incidencias</span>
-    <span class="mi-build">build 20260428-mis-incidencias-v4-cache</span>
+    <span class="mi-build">build 20261205-mis-incidencias-sesion-equipo</span>
   </div>
   <div class="mi-user">
     <span class="mi-user-name" id="mi-user-name">—</span>
@@ -329,6 +329,9 @@
   </div>
 </div>
 
+<script src="../../camino.js"></script>
+<script src="../../auth-jwt.js"></script>
+<script src="../../kiosko-sesion/cliente.js"></script>
 <script>
 'use strict';
 
@@ -421,7 +424,25 @@ function cstStringDisplay(cstString){
 // ═══════════════════════════════════════════════
 // FETCH INCIDENCIAS (GitHub Contents API + Accept v3.raw — evita cache mobile)
 // ═══════════════════════════════════════════════
+// fts-chats#28 · Camino nuevo: las incidencias salen de miperfil/incidencias con el token; el
+// servidor devuelve SÓLO las del empleado del token (el archivo completo no llega al navegador).
+const MP_INCIDENCIAS_URL = 'https://primary-production-5c3c.up.railway.app/webhook/miperfil/incidencias';
+function mi_nuevo(){ return !!(window.FTSCamino && window.FTSCamino.esNuevo() && window.SesionEquipo); }
+async function loadIncidenciasNuevo(){
+  try {
+    const body = await window.SesionEquipo.cuerpo({});
+    const res = await fetch(MP_INCIDENCIAS_URL, { method:'POST', cache:'no-store',
+      headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(function(){ return null; });
+    if (!data || data.ok !== true){ console.warn('[mis-incidencias] servidor', data && data.codigo); return []; }
+    return Array.isArray(data.incidencias) ? data.incidencias : [];
+  } catch(e){
+    console.error('[mis-incidencias] fetch error (camino nuevo)', e && (e.codigo || e.message));
+    return [];
+  }
+}
 async function loadIncidencias(){
+  if (mi_nuevo()) return loadIncidenciasNuevo();
   const url = INCIDENCIAS_URL + '&t=' + Date.now();
   try {
     const res = await fetch(url, {
@@ -719,6 +740,11 @@ window.mi_reset_semana_fts = mi_reset_semana_fts;
 // ═══════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', function(){
   _session = mi_get_session();
+  // Camino nuevo: además de la sesión de Mi Perfil, la de equipo debe ser de la misma persona.
+  if (_session && mi_nuevo()){
+    var eq = window.SesionEquipo.sesion();
+    if (!eq || !eq.usuario || Number(eq.usuario.empleado_id) !== Number(_session.empleado_id)) _session = null;
+  }
   if (!_session){
     alert('Sesión no válida o expirada. Vuelve a entrar.');
     window.location.href = '../index.html';

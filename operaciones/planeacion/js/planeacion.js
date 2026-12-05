@@ -1,6 +1,6 @@
-// Build: 20260428-planeacion-f3-export-v3
+// Build: 20261205-planeacion-scope-editar
 'use strict';
-window.BUILD_DATE = '20260428-planeacion-f3-export-v3';
+window.BUILD_DATE = '20261205-planeacion-scope-editar';
 
 (function(){
 
@@ -606,7 +606,7 @@ window.BUILD_DATE = '20260428-planeacion-f3-export-v3';
         btn.disabled = true;
         btn.textContent = '⏳ Generando…';
         try {
-          const supervisor = (window.FTSAuth && window.FTSAuth.getSession() && window.FTSAuth.getSession().nombre) || 'Felipe Pérez';
+          const supervisor = (window.PL_SESION && window.PL_SESION.nombre) || 'Felipe Pérez';
           await window.PLANEACION_EXPORTAR.generarPNG(this.asignaciones, this.fechaFormateadaCorta(), supervisor);
         } catch (e){
           alert('Error generando imagen: ' + e.message);
@@ -635,7 +635,7 @@ window.BUILD_DATE = '20260428-planeacion-f3-export-v3';
     async publicarPlan(){
       const J = window.PLANEACION_JORNADA;
       const N8N = 'https://primary-production-5c3c.up.railway.app';
-      const session = (window.FTSAuth && window.FTSAuth.getSession()) || {};
+      const session = window.PL_SESION || {};
       const msg = $('pl-publicar-msg');
       const btn = $('btn-publicar');
 
@@ -732,14 +732,19 @@ window.BUILD_DATE = '20260428-planeacion-f3-export-v3';
   document.addEventListener('DOMContentLoaded', async function(){
     console.log('[planeacion] init build=' + window.BUILD_DATE);
 
-    if (!window.FTSAuth || !window.FTSAuth.isLoggedIn()){
+    // fts-chats#28 · Acceso por scope (planeacion:editar) con la sesión del servidor (SuiteAuth),
+    // y durante la transición también master o felipe.perez con la sesión vieja (FTSAuth).
+    const porScope = !!(window.SuiteAuth && window.SuiteAuth.isValid() && window.SuiteAuth.tieneScope('planeacion:editar'));
+    if (!porScope && (!window.FTSAuth || !window.FTSAuth.isLoggedIn())){
       redirectToLauncher();
       return;
     }
-    const session = window.FTSAuth.getSession();
+    const sj = porScope ? window.SuiteAuth.getSession() : null;
+    const session = porScope ? { nombre: sj.nombre, username: sj.actor, role: 'suite' } : window.FTSAuth.getSession();
     if (!session){ redirectToLauncher(); return; }
+    window.PL_SESION = session;   // la sesión que abrió el módulo (FTSAuth o SuiteAuth), una sola fuente
 
-    try { window.FTSAuth.initActivityTracking && window.FTSAuth.initActivityTracking(); } catch(e){}
+    try { !porScope && window.FTSAuth.initActivityTracking && window.FTSAuth.initActivityTracking(); } catch(e){}
 
     const userEl = $('pl-user-nombre');
     if (userEl) userEl.textContent = '👤 ' + (session.nombre || session.username || '—');
@@ -747,8 +752,8 @@ window.BUILD_DATE = '20260428-planeacion-f3-export-v3';
     const isMaster = session.role === 'master' || session.modulos === 'all';
     const isFelipe = session.username === 'felipe.perez';
 
-    if (!isMaster && !isFelipe){
-      denyAccess('Solo Felipe Pérez (Supervisor Operaciones) o ftsmaster pueden acceder a este módulo.');
+    if (!porScope && !isMaster && !isFelipe){
+      denyAccess('Necesitas el permiso planeacion:editar (o ser Felipe Pérez / ftsmaster) para acceder a este módulo.');
       console.warn('[planeacion] acceso denegado a user=' + session.username + ' role=' + session.role);
       return;
     }

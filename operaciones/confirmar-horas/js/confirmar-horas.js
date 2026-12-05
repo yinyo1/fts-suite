@@ -623,21 +623,25 @@
   document.addEventListener('DOMContentLoaded', function(){
     $('ch-build').textContent = 'build ' + BUILD;
 
-    if(!window.FTSAuth || !window.FTSAuth.isLoggedIn()){
+    // fts-chats#28 · Acceso por scope (planeacion:confirmar) con la sesión del servidor (SuiteAuth),
+    // y durante la transición también master o felipe.perez con la sesión vieja (FTSAuth).
+    var porScope = !!(window.SuiteAuth && window.SuiteAuth.isValid() && window.SuiteAuth.tieneScope('planeacion:confirmar'));
+    if(!porScope && (!window.FTSAuth || !window.FTSAuth.isLoggedIn())){
       window.location.href = '../../index.html';
       return;
     }
-    var session = window.FTSAuth.getSession();
+    var sj = porScope ? window.SuiteAuth.getSession() : null;
+    var session = porScope ? { nombre: sj.nombre, username: sj.actor, role: 'suite' } : window.FTSAuth.getSession();
     if(!session){ window.location.href = '../../index.html'; return; }
-    try { window.FTSAuth.initActivityTracking && window.FTSAuth.initActivityTracking(); } catch(e){}
+    try { !porScope && window.FTSAuth.initActivityTracking && window.FTSAuth.initActivityTracking(); } catch(e){}
 
     CH.supervisor = session.nombre || session.username || 'Supervisor';
     $('ch-user-nombre').textContent = '👤 ' + CH.supervisor;
 
     var isMaster = session.role === 'master' || session.modulos === 'all';
     var isFelipe = session.username === 'felipe.perez';
-    if(!isMaster && !isFelipe){
-      denyAccess('Solo Felipe Pérez (Supervisor Operaciones) o ftsmaster pueden confirmar horas.');
+    if(!porScope && !isMaster && !isFelipe){
+      denyAccess('Necesitas el permiso planeacion:confirmar (o ser Felipe Pérez / ftsmaster) para confirmar horas.');
       return;
     }
 
