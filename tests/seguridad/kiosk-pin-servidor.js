@@ -26,7 +26,11 @@ async function escenario(browser, nombre, o, fn) {
   const posts = [], consola = [], errs = [];
   const pub = JSON.parse(fs.readFileSync(path.join(RAIZ, 'shared/public-config.json'), 'utf8'));
   pub.n8n_url = 'https://n8n.prueba.local';
-  await ctx.addInitScript(o => { localStorage.setItem('ops_demo_mode', o.demo ? '1' : '0'); localStorage.setItem('ops_n8n_url', 'https://n8n.prueba.local'); }, { demo: !!o.demo });
+  await ctx.addInitScript(o => { localStorage.setItem('ops_demo_mode', o.demo ? '1' : '0'); localStorage.setItem('ops_n8n_url', 'https://n8n.prueba.local');
+    // fts-chats#28: en el dominio propio el kiosko va por el camino nuevo y pide sesión de equipo.
+    // Se siembra una vigente (inventada) para que el escenario pruebe lo suyo: que el demo no prende.
+    if (o.equipo) localStorage.setItem('fts_dispositivo', JSON.stringify({ dispositivo_id: 'dsp-prueba', tipo: 'kiosko_general', estado: 'aprobado', refresh: 'b'.repeat(64), token: 'DSP.TOKEN.PRUEBA', exp: Math.floor(Date.now() / 1000) + 3600 }));
+  }, { demo: !!o.demo, equipo: /suite\.fulltechnologysystems\.com/.test(host) });
   await ctx.route(host + '/**', r => {
     const u = new URL(r.request().url()); const pre = process.env.FTS_PREFIJO === undefined ? '/fts-suite' : process.env.FTS_PREFIJO.replace(/\/$/, ''); const crudo = decodeURIComponent(u.pathname); if (pre && !crudo.startsWith(pre + '/')) return r.fulfill({ status: 404, body: '' }); let rel = crudo.slice(pre.length);
     const p = path.join(RAIZ, rel);

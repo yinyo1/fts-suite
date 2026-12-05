@@ -24,6 +24,11 @@
     return j >= 0 ? p.substring(0, j + '/fts-suite/'.length) : '/';
   })();
 
+  // ─── Camino viejo / camino nuevo (fts-chats#28) ───
+  // La raíz de arriba dice DÓNDE están los archivos. QUÉ reglas se usan (sesión de equipo y
+  // token en cada llamada, o el comportamiento de hoy) se decide en UN solo lugar, por nombre
+  // de host: shared/camino.js (window.FTSCamino). No duplicar esa decisión en ningún módulo.
+
   // ─── Hash SHA-256 con Web Crypto ───
   async function hashPassword(password){
     const enc = new TextEncoder();

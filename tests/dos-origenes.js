@@ -19,6 +19,7 @@ const LISTA = process.argv.slice(2).length ? process.argv.slice(2) : [
   'tests/seguridad/panel-jerarquia.js',
   // pmo-token.js no va: falla igual en main (2/10 el 4-dic-2026), no por el origen.
   'tests/kiosko-usa/e2e-kiosko-usa.js',
+  'tests/seguridad/camino-nuevo.js',   // fts-chats#28
 ];
 const ESC = [['raiz', ''], ['prefijo', '/fts-suite']];
 const res = [];

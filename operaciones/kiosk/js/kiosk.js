@@ -1,7 +1,7 @@
 // ═══ FTS Kiosk — Lógica principal ═══
 // Script clásico, estado global compartido
 
-const KIOSK_BUILD = '20261204-kiosk-demo-lista-permitidos';
+const KIOSK_BUILD = '20261205-kiosk-sesion-equipo';
 console.log('[kiosk] build:', KIOSK_BUILD);
 window.KIOSK_BUILD = KIOSK_BUILD;
 // PR-7: auto version-check — si el navegador sirve un bundle viejo cacheado
@@ -1817,6 +1817,12 @@ async function initKiosk(){
   tick(); setInterval(tick, 1000);
   updateConnStatus();
 
+  // fts-chats#28 · Camino nuevo: sin sesión de equipo no hay kiosko (la lista de empleados ya no
+  // sale sin token). Camino viejo (github.io): esto no hace nada y el kiosko sigue como hoy.
+  if(!(K.config.demoMode || !K.config.n8nUrl) && window.SesionEquipo){
+    await window.SesionEquipo.asegurar({ titulo: 'Kiosko FTS' });
+  }
+
   await loadEmpleados();
   await loadSOs();
 
@@ -2147,6 +2153,10 @@ function mostrarModalOlvideCheckout(estado, empleado){
         '<input type="time" id="horaEstimadaSalida" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:16px;box-sizing:border-box;font-family:inherit">'+
       '</div>'+
       '<div style="margin-bottom:14px">'+
+        '<label style="font-size:13px;color:#333;font-weight:600;display:block;margin-bottom:6px">Tu PIN:</label>'+
+        '<input type="password" id="pinOlvideCheckout" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:18px;letter-spacing:6px;box-sizing:border-box;font-family:inherit">'+
+      '</div>'+
+      '<div style="margin-bottom:14px">'+
         '<label style="font-size:13px;color:#333;font-weight:600;display:block;margin-bottom:6px">Motivo (obligatorio):</label>'+
         '<textarea id="motivoOlvideCheckout" placeholder="Ej: Se me olvidó checar al salir..." style="width:100%;padding:10px;border:1px solid #ccc;border-radius:8px;font-size:14px;box-sizing:border-box;height:80px;resize:none;font-family:inherit"></textarea>'+
         '<div style="font-size:11px;color:#888;margin-top:4px">Mínimo 10 caracteres.</div>'+
@@ -2190,6 +2200,14 @@ async function confirmarOlvideCheckout(){
   // ── VALIDACIÓN 2: motivo ≥10 chars (paridad con continuarOlvidoEntrada) ──
   if(motivo.length < 10){
     errDiv.textContent = '⚠️ El motivo debe tener al menos 10 caracteres. Sé específico.';
+    return;
+  }
+
+  // ── VALIDACIÓN 2b: PIN (fts-chats#28 · el servidor lo exige para crear la incidencia) ──
+  var pinInput = document.getElementById('pinOlvideCheckout');
+  var pinOlvido = pinInput ? String(pinInput.value || '').trim() : '';
+  if(!/^[0-9]{4}$/.test(pinOlvido)){
+    errDiv.textContent = '⚠️ Escribe tu PIN de 4 dígitos.';
     return;
   }
 
@@ -2298,6 +2316,7 @@ async function confirmarOlvideCheckout(){
       attendance_id:      attendanceId,
       hora_propuesta_cst: horaInput.value,
       motivo:             motivo,
+      pin:                pinOlvido,
       geolocation:        geoData,
       cliente_build:      KIOSK_BUILD || 'unknown'
     });
@@ -2476,6 +2495,7 @@ async function crearIncidenciaOlvidoEntrada(payloadCheckin, respuestaCheckin){
     hora_real_checkin_utc:  payloadCheckin.timestamp,
     hora_declarada_cst:     data.hora_declarada_cst,
     motivo:                 data.motivo,
+    pin:                    payloadCheckin.pin,
     foto_base64:            payloadCheckin.foto_b64,
     geolocation: {
       lat:            payloadCheckin.lat,

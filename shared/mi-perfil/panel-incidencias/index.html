@@ -4,11 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Panel de Incidencias — Mi Perfil — FTS</title>
+<script src="../../camino.js"></script>
 <script src="../../auth-jwt.js"></script>
+<script src="../../kiosko-sesion/cliente.js"></script>
 <script src="../../lib/jerarquia.js?v=20261111-jer1"></script>
 <script>
   (function(){
-    const BUILD_DATE = '20261204-pi-dos-origenes';
+    const BUILD_DATE = '20261205-pi-sesion-equipo';
     window.BUILD_DATE = BUILD_DATE;
   })();
 </script>
@@ -298,7 +300,7 @@
   <a class="pi-back" href="../index.html">← Mi Perfil</a>
   <div class="pi-title-wrap">
     <span class="pi-title">⚖️ Panel de Incidencias</span>
-    <span class="pi-build">build 20261204-pi-dos-origenes</span>
+    <span class="pi-build">build 20261205-pi-sesion-equipo</span>
   </div>
   <div class="pi-user">
     <span id="pi-user-nombre">—</span>
@@ -541,10 +543,16 @@ function obtenerSesionMP(){
 // F2.1: DERIVAR ROLES desde Odoo via workflow n8n
 // (reemplaza fetch GitHub al JSON estático accesos-panel-incidencias.json)
 // ═══════════════════════════════════════════════
+// fts-chats#28 · Camino nuevo: derivar-roles y el resolver reciben el token de la sesión de equipo;
+// el servidor toma el empleado (y el ejecutor) del TOKEN, no del query ni del cuerpo.
+function pi_nuevo(){ return !!(window.FTSCamino && window.FTSCamino.esNuevo() && window.SesionEquipo); }
+async function pi_cuerpo(b){ return pi_nuevo() ? window.SesionEquipo.cuerpo(b) : b; }
 async function deriveRolesFromOdoo(empleadoId){
   try {
     const url = DERIVAR_ROLES_URL + '?empleado_id=' + encodeURIComponent(empleadoId) + '&t=' + Date.now();
-    const res = await fetch(url, { cache: 'no-store' });
+    const res = pi_nuevo()
+      ? await fetch(url, { method:'POST', cache:'no-store', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(await pi_cuerpo({})) })
+      : await fetch(url, { cache: 'no-store' });
     if (!res.ok){
       console.warn('[panel-incidencias] derivar-roles HTTP', res.status);
       return null;
@@ -1207,7 +1215,7 @@ async function confirmarAccion(){
     const res  = await fetch(RESOLVER_URL, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(payload)
+      body:    JSON.stringify(await pi_cuerpo(payload))
     });
     const data = await res.json();
 
@@ -1237,7 +1245,13 @@ document.addEventListener('DOMContentLoaded', async function(){
   await leerInterruptorSuite();
   const session = obtenerSesionMP() || (_suiteV1 ? sesionSuite() : null);
 
-  if (!session || !session.empleado_id){
+  // Camino nuevo: la sesión de equipo tiene que ser de la misma persona que la del panel.
+  var _eqOk = true;
+  if (session && pi_nuevo()){
+    var _eq = window.SesionEquipo.sesion();
+    _eqOk = !!(_eq && _eq.usuario && Number(_eq.usuario.empleado_id) === Number(session.empleado_id));
+  }
+  if (!session || !session.empleado_id || !_eqOk){
     alert('Sesión no válida. Vuelve a iniciar sesión en Mi Perfil.');
     window.location.href = '../index.html';
     return;
