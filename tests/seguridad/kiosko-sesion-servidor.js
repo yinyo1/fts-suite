@@ -92,7 +92,9 @@ check('el error trae la forma de Code - Respuesta Error', r[0].success === false
 seccion('crear-olvido-checkout / crear-olvido-entrada');
 const ol = (body, est) => correr('olvido-sesion', SET, { Webhook: [{ body }] }, est);
 r = ol({ empleado_id: 501, attendance_id: 9 });
-check('sin token y SIN PIN = 401 PIN_REQUERIDO (los dos caminos)', r[0]._sesion_ok === false && r[0].codigo === 'PIN_REQUERIDO', r);
+check('sin token y SIN PIN: pasa igual que hoy (frontend viejo), marcado _sin_pin', r[0]._sesion_ok === true && r[0]._sin_pin === true && r[0].empleado_id === 501, r);
+r = correr('olvido-sesion', SET, { Webhook: [{ body: { empleado_id: 501, attendance_id: 9 } }] }, {}, true);
+check('con el corte (CORTE_SIN_TOKEN) sin token = 401 SESION_REQUERIDA', r[0]._sesion_ok === false && r[0].codigo === 'SESION_REQUERIDA', r);
 r = ol({ empleado_id: 501, attendance_id: 9, token: MEXICO });
 check('con token y SIN PIN = 401 PIN_REQUERIDO', r[0].codigo === 'PIN_REQUERIDO', r);
 r = ol({ empleado_id: 501, pin: '1111' });
@@ -115,6 +117,10 @@ for (let i = 0; i < 5; i++) op('0000');
 r = ol({ empleado_id: 501, pin: '1111' }, pinEst);
 check('5 fallos → bloqueado 15 min (429)', r[0]._http === 429 && r[0].codigo === 'PIN_BLOQUEADO', r);
 check('el PIN de Odoo nunca sale en un error', JSON.stringify(op('0000')).indexOf('"pin"') < 0);
+r = correr('olvido-pin', [ODOO[0]], { Webhook: [{ body: { empleado_id: 501, attendance_id: 9, motivo: 'x' }, headers: {} }], 'Code - Sesion olvido': [{ empleado_id: 501, _sin_pin: true }] }, {});
+check('camino viejo sin PIN: entrega el item del Webhook sin comparar', r[0]._sesion_ok === true && r[0].body.attendance_id === 9, r);
+r = op('9999');
+check('camino viejo CON PIN incorrecto sigue siendo 401', r[0]._http === 401 || r[0]._http === 429, r);
 
 seccion('panel/derivar-roles e incidencias/resolver');
 const pf = (wh, corte) => correr('perfil-sesion', SET, { Webhook: [wh] }, {}, corte);
