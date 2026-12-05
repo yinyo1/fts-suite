@@ -64,7 +64,10 @@ async function capturas(page, nombre) {
   let e = await estado(page);
   check('entra sin la entrada anterior', await page.evaluate(() => document.getElementById('login-overlay').style.display === 'none'));
   check('Comercial y RH abren directo', e['card-comercial'] === 'abre' && e['card-rh'] === 'abre', JSON.stringify(e));
-  check('los 7 módulos de la entrada anterior se ven y abren con sello', ['card-operaciones', 'card-finanzas', 'card-pmo', 'card-seguridad', 'card-ingenieria', 'card-config-master', 'card-hatch'].every(k => e[k] === 'c4'), JSON.stringify(e));
+  // fts-chats#28: Operaciones, PMO, Seguridad e Ingeniería abren por el puente (sin sello);
+  // Finanzas, Config master y Hatch siguen pidiendo su entrada.
+  check('los 4 módulos con puente abren directo, sin sello', ['card-operaciones', 'card-pmo', 'card-seguridad', 'card-ingenieria'].every(k => e[k] === 'abre'), JSON.stringify(e));
+  check('Finanzas, Config y Hatch se ven con sello «entrada anterior»', ['card-finanzas', 'card-config-master', 'card-hatch'].every(k => e[k] === 'c4'), JSON.stringify(e));
   check('ninguna tarjeta de módulo «Sin acceso» (Odoo sigue «Próximamente»)', await page.evaluate(() => [...document.querySelectorAll('.access-badge')].every(b => b.closest('#card-odoo'))));
   await capturas(page, 'a-direccion');
   await page.click('#card-rh'); await page.waitForURL(/modulos\/rh\/index\.html/, { timeout: 8000 }).catch(() => {});
