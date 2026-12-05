@@ -6,7 +6,11 @@ try {
 var CORTE_SIN_TOKEN = false;
 /*__CABEZA__*/
 var sec = String($input.first().json.secreto || '');
-var wh = $('Webhook').first().json;
+// El Webhook de derivar-roles acepta GET y POST: son DOS salidas (0 = GET, 1 = POST) y
+// $('Webhook').first() solo mira la 0. El camino nuevo llega por POST: se busca en las dos.
+var wh = null;
+for (var bi = 0; bi < 2 && !wh; bi++) { try { var it = $('Webhook').first(bi); if (it && it.json) wh = it.json; } catch (e) {} }
+if (!wh) throw new Error('SIN_WEBHOOK');
 var body = wh.body || {};
 var ses = K.leer(S, body, sec);
 try { K.medir(sd(), ses.modo, Date.now()); } catch (e) {}

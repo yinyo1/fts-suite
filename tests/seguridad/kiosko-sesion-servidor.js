@@ -29,7 +29,10 @@ if (MIN) console.log('(versión compacta: ' + process.env.MIN_JSON + ')');
 // Simulador de un Code de n8n. nodos = { 'Nombre': [json, ...] }
 function correr(pieza, entrada, nodos, est, corte) {
   const js = MIN ? MIN[pieza + (corte ? '|c' : '')] : armar(pieza, corte);
-  const ref = n => { if (!(n in nodos)) throw new Error('nodo no simulado: ' + n); const it = nodos[n].map(j => ({ json: j })); return { first: () => it[0], all: () => it, item: it[0] }; };
+  // { ramas: [[...GET], [...POST]] } simula un Webhook con dos métodos: first(i) lee la salida i, como en n8n.
+  const ref = n => { if (!(n in nodos)) throw new Error('nodo no simulado: ' + n);
+    if (nodos[n] && nodos[n].ramas) { const rs = nodos[n].ramas.map(r => r.map(j => ({ json: j }))); return { first: b => (rs[b || 0] || [])[0], all: b => rs[b || 0] || [], item: (rs[0] || [])[0] }; }
+    const it = nodos[n].map(j => ({ json: j })); return { first: b => (b ? undefined : it[0]), all: () => it, item: it[0] }; };
   const inp = { first: () => ({ json: entrada[0] }), all: () => entrada.map(j => ({ json: j })) };
   const f = new Function('$input', '$', '$getWorkflowStaticData', js);
   const out = f(inp, ref, () => est || {});
@@ -126,6 +129,12 @@ r = pf({ body: { token: jwt({ sub: 'zz.sin', empleado_id: 9, scopes: ['chats:usa
 check('sin miperfil:propio = 401', r[0]._http === 401 && r[0].codigo === 'SIN_ACCESO_MI_PERFIL', r);
 r = pf({ body: { token: jwt({ sub: 'zz.sin', scopes: ['miperfil:propio'] }) } });
 check('miperfil:propio sin empleado_id = 401', r[0]._http === 401, r);
+// panel/derivar-roles acepta GET y POST: el POST llega por la SALIDA 1 del Webhook (fts-chats#28, 5-dic).
+const pfPost = wh => correr('perfil-sesion', SET, { Webhook: { ramas: [[], [wh]] } }, {});
+r = pfPost({ query: { empleado_id: '502' }, body: { token: PERSONA } });
+check('POST (salida 1 del Webhook) con token: sale el empleado del token', r[0]._sesion_ok === true && r[0].query.empleado_id === '501', r);
+r = pfPost({ body: { token: 'a.b.c' } });
+check('POST con token falso = 401, no FALLO_SESION', r[0]._http === 401 && r[0].codigo === 'SESION_INVALIDA', r);
 
 seccion('miperfil/incidencias (webhook nuevo)');
 r = correr('mp-incidencias-verificar', SET, { Webhook: [{ body: { empleado_id: 502 } }] });
