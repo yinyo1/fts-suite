@@ -1,6 +1,6 @@
 import { workflow, node, trigger, ifElse, expr } from '@n8n/workflow-sdk';
 const ODOO = { odooApi: { id: 'Wansi69xesEqEiY1', name: 'Odoo FTS' } };
-const wh = trigger({ type: 'n8n-nodes-base.webhook', version: 2.1, config: { name: 'Webhook', parameters: { httpMethod: 'POST', path: 'seguridad/dc3-empleados', responseMode: 'responseNode', options: { allowedOrigins: 'https://yinyo1.github.io' } } } });
+const wh = trigger({ type: 'n8n-nodes-base.webhook', version: 2.1, config: { name: 'Webhook', parameters: { httpMethod: 'POST', path: 'seguridad/dc3-empleados', responseMode: 'responseNode', options: { allowedOrigins: 'https://yinyo1.github.io,https://suite.fulltechnologysystems.com,https://fts-suite.pages.dev' } } } });
 const sec = node({ type: 'n8n-nodes-base.set', version: 3.4, config: { name: 'Set - Secreto', parameters: { mode: 'manual', includeOtherFields: false, assignments: { assignments: [ { id: 's1', name: 'secreto', value: expr('{{ $env.SUITE_JWT_SECRET }}'), type: 'string' } ] }, options: {} } } });
 const puerta = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Code - Puerta', parameters: { mode: 'runOnceForAllItems', jsCode: __PUERTA__ } } });
 const si = ifElse({ version: 2.2, config: { name: 'IF - Autorizado', parameters: { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose' }, conditions: [ { id: 'c1', leftValue: expr('{{ $json.ok }}'), rightValue: true, operator: { type: 'boolean', operation: 'true', singleValue: true } } ], combinator: 'and' } } } });
