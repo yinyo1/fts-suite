@@ -5,9 +5,11 @@ try {
 /*__CABEZA__*/
 var wh = $('Webhook').first().json;
 var body = wh.body || {};
-var emp = $('Code - Sesion olvido').first().json.empleado_id;
+var ses0 = $('Code - Sesion olvido').first().json;
+var emp = ses0.empleado_id;
 var reg = $input.first().json || {};
 function malo(c, h, x) { return [{ json: Object.assign({ _sesion_ok: false, success: false, codigo: c, mensaje: K.mensaje(c), _http: h }, x || {}) }]; }
+if (ses0._sin_pin === true) return [{ json: Object.assign({}, wh, { _sesion_ok: true }) }]; // camino viejo sin PIN: igual que hoy
 if (!reg.id || Number(reg.id) !== emp || reg.active === false) return malo('EMPLEADO_NO_ENCONTRADO', 404);
 var est = sd(); est.olvido_pin = est.olvido_pin || {};
 var ok = K.pinOk(body.pin, reg.pin);
