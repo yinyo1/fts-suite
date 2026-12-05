@@ -140,9 +140,79 @@
     resetInactivityTimer();
   }
 
+  // ─── Puente: la cuenta personal (SuiteAuth) abre los módulos de la entrada anterior ───
+  // fts-chats#28 (5-dic-2026). Quien entró con su cuenta personal (shared/login.html, JWT de
+  // 8 h en localStorage.fts_suite_session) abre Operaciones, Seguridad, Ingeniería y PMO SIN
+  // volver a entrar. Los permisos salen de los scopes del token, en espejo del árbol de módulos:
+  //   <modulo>:acceso         → abre el módulo
+  //   <modulo>:<submodulo>    → abre ese submódulo
+  // suite:direccion abre los cuatro completos. La sesión de la entrada anterior, si existe,
+  // MANDA (no se mezcla). El puente nunca da role 'master' ni modulos 'all': Config master y
+  // Hatch (master, PAT y secretos) y Finanzas (login propio en el servidor) siguen pidiendo
+  // su entrada. Solo actúa en páginas bajo esos cuatro módulos (moduloDeRuta); el lanzador
+  // además lo apaga con window.FTS_SIN_PUENTE = true (decide por scopes, SUITE_TARJETAS).
+  const SUITE_SESSION_KEY = 'fts_suite_session';
+  const PUENTE_MODULOS = {
+    operaciones: ['kiosk', 'dashboard', 'planeacion', 'incidencias', 'supervisor'],
+    seguridad:   ['instructor', 'empleado', 'iperc'],
+    ingenieria:  ['analisis_estructural'],
+    pmo:         []
+  };
+
+  /** modulos (formato FTSAuth) a partir de los scopes del token; null si no abre ninguno. */
+  function puenteModulos(scopes){
+    scopes = Array.isArray(scopes) ? scopes : [];
+    const dir = scopes.indexOf('suite:direccion') >= 0;
+    const out = {};
+    let alguno = false;
+    Object.keys(PUENTE_MODULOS).forEach(function(mod){
+      if(!dir && scopes.indexOf(mod + ':acceso') < 0) return;
+      const subs = {};
+      PUENTE_MODULOS[mod].forEach(function(sub){ subs[sub] = dir || scopes.indexOf(mod + ':' + sub) >= 0; });
+      out[mod] = { acceso: true, submodulos: subs };
+      alguno = true;
+    });
+    return alguno ? out : null;
+  }
+
+  // Solo dentro de los cuatro módulos. Fuera de ellos (lanzador, RH, Comercial, Mi Perfil…)
+  // cada pantalla ya decide con SuiteAuth y su propia lógica: el puente no se mete ahí.
+  function moduloDeRuta(){
+    try{
+      const base = new URL(SUITE_BASE, window.location.href).pathname;
+      const p = window.location.pathname;
+      if(p.indexOf(base) !== 0) return null;
+      const m = p.substring(base.length).split('/')[0];
+      return Object.prototype.hasOwnProperty.call(PUENTE_MODULOS, m) ? m : null;
+    } catch(e){ return null; }
+  }
+
+  function sesionPuente(){
+    if(window.FTS_SIN_PUENTE === true) return null;
+    if(!moduloDeRuta()) return null;
+    let s;
+    try{ s = JSON.parse(localStorage.getItem(SUITE_SESSION_KEY) || 'null'); } catch(e){ return null; }
+    if(!s || typeof s.token !== 'string' || !s.token || !s.exp) return null;
+    if(Math.floor(Date.now() / 1000) >= Number(s.exp)) return null;
+    const modulos = puenteModulos(s.scopes);
+    if(!modulos) return null;
+    const actor = String(s.actor || '').toLowerCase();
+    return {
+      userId:       null,
+      username:     actor,
+      nombre:       s.nombre || actor,
+      role:         'user',
+      modulos:      modulos,
+      origen:       'cuenta_personal',
+      empleado_id:  (typeof s.empleado_id === 'number') ? s.empleado_id : null,
+      loginTime:    Date.now(),
+      lastActivity: Date.now()
+    };
+  }
+
   function getSession(){
     const raw = localStorage.getItem(SESSION_KEY);
-    if(!raw) return null;
+    if(!raw) return sesionPuente();
     let session;
     try{ session = JSON.parse(raw); } catch(e){ return null; }
     if(Date.now() - session.lastActivity > INACTIVITY_TIMEOUT){
@@ -162,7 +232,13 @@
   }
 
   function logout(){
+    // Cerrar sesión desde un módulo abierto por el puente cierra también la cuenta personal
+    // (la persona pidió salir). Con sesión de la entrada anterior, solo se cierra ésa.
+    const habiaVieja = !!localStorage.getItem(SESSION_KEY);
     localStorage.removeItem(SESSION_KEY);
+    if(!habiaVieja && sesionPuente()){
+      try{ localStorage.removeItem(SUITE_SESSION_KEY); } catch(e){}
+    }
     if(window._inactivityTimer){
       clearTimeout(window._inactivityTimer);
       window._inactivityTimer = null;
@@ -171,6 +247,8 @@
 
   function resetInactivityTimer(){
     if(window._inactivityTimer) clearTimeout(window._inactivityTimer);
+    // El puente no tiene los 30 min de inactividad: la cuenta personal vence a las 8 h por su token.
+    if(!localStorage.getItem(SESSION_KEY)) return;
     window._inactivityTimer = setTimeout(function(){
       logout();
       // Redirigir al launcher raíz de la suite (vale en github.io/fts-suite/ y en la raíz de un dominio)
@@ -291,7 +369,7 @@
 
   window.FTSAuth = {
     login, logout, setSession, getSession,
-    canAccess, isMaster, isLoggedIn,
+    canAccess, isMaster, isLoggedIn, puenteModulos,
     hashPassword, loadUsers, autoLoadConfig, loadPublicConfig,
     initActivityTracking, updateActivity, resetInactivityTimer
   };

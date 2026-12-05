@@ -127,6 +127,10 @@ if (typeof window !== 'undefined') window.MODULES_REGISTRY = MODULES_REGISTRY;
 // anterior (FTSAuth) sigue decidiendo con MODULES_REGISTRY de arriba, sin cambios.
 //   tipo 'suite' → la pantalla del módulo entiende la cuenta personal: se abre con
 //                  cualquiera de `scopes` (prefijo si termina en ':').
+//   puente       → (fts-chats#28) módulo de la entrada anterior que ya abre con la cuenta
+//                  personal por el puente de shared/auth-suite.js: 'suite' si el token trae
+//                  `<puente>:acceso` o `suite:direccion`. Finanzas, Config master y Hatch NO
+//                  tienen puente (login propio en el servidor / master con secretos).
 //   tipo 'c4'    → la pantalla todavía solo entiende la entrada anterior (plan C4 de
 //                  #501). La tarjeta se muestra a quien trae `suite:direccion`, con el
 //                  sello «entrada anterior», y el módulo pide su login como siempre.
@@ -136,10 +140,10 @@ const SUITE_TARJETAS = [
   { cardId: 'card-comercial',     tipo: 'suite', scopes: ['comercial:read', 'conceptualizador:usar', 'marketing:usar'] },
   { cardId: 'card-rh',            tipo: 'suite', scopes: ['nomina:write', 'retardos:read', 'rh:read', 'usuarios:alta_codigo', 'nomina_usa:'], rh: true },
   { cardId: 'card-finanzas',      tipo: 'c4' },
-  { cardId: 'card-operaciones',   tipo: 'c4' },
-  { cardId: 'card-pmo',           tipo: 'c4' },
-  { cardId: 'card-seguridad',     tipo: 'c4' },
-  { cardId: 'card-ingenieria',    tipo: 'c4' },
+  { cardId: 'card-operaciones',   tipo: 'c4', puente: 'operaciones' },
+  { cardId: 'card-pmo',           tipo: 'c4', puente: 'pmo' },
+  { cardId: 'card-seguridad',     tipo: 'c4', puente: 'seguridad' },
+  { cardId: 'card-ingenieria',    tipo: 'c4', puente: 'ingenieria' },
   { cardId: 'card-config-master', tipo: 'c4', oculta: true },
   { cardId: 'card-hatch',         tipo: 'c4', oculta: true }
 ];
@@ -149,6 +153,9 @@ const SCOPE_DIRECCION = 'suite:direccion';
 function suiteTarjeta(def, scopes) {
   scopes = Array.isArray(scopes) ? scopes : [];
   const dir = scopes.indexOf(SCOPE_DIRECCION) >= 0;
+  // Puente (fts-chats#28): el módulo abre con la cuenta personal si el token trae
+  // <puente>:acceso (o suite:direccion). Lo decide shared/auth-suite.js (FTSAuth.puenteModulos).
+  if (def.tipo === 'c4' && def.puente && (dir || scopes.indexOf(def.puente + ':acceso') >= 0)) return 'suite';
   if (def.tipo === 'c4') return dir ? 'c4' : null;
   if (dir) return 'suite';
   const ok = (def.scopes || []).some(function (p) {
