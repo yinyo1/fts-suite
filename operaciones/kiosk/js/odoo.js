@@ -12,11 +12,24 @@ const N8N_BASE = () => {
   return url.replace(/\/$/, '');
 };
 
+// fts-chats#28 · Camino nuevo (shared/camino.js): cada llamada lleva el token de la sesión de
+// equipo en el CUERPO (nunca en un header: evita el preflight CORS). Camino viejo: igual que hoy.
+// En los dos caminos, una respuesta 4xx que trae {codigo|codigo_error} se DEVUELVE (no se lanza
+// ni se reintenta): un «PIN incorrecto» reintentado contaría tres veces para el bloqueo.
+// El token sólo viaja a los webhooks que lo verifican: a los demás no les sirve y quedaría
+// guardado en sus ejecuciones.
+var CON_TOKEN = ['/webhook/kiosk/empleados', '/webhook/kiosk/checkin',
+  '/webhook/incidencias/crear-olvido-checkout', '/webhook/incidencias/crear-olvido-entrada'];
+function _esNuevo(endpoint){ return !!(window.FTSCamino && window.FTSCamino.esNuevo() && window.SesionEquipo && CON_TOKEN.indexOf(endpoint) >= 0); }
+var _SESION_MUERTA = ['SESION_VENCIDA', 'SESION_INVALIDA'];
+
 async function n8nFetch(endpoint, body, retries){
   if(body === undefined) body = {};
   if(retries === undefined) retries = 2;
   const base = N8N_BASE();
   if(!base) throw new Error('n8n no configurado');
+  var nuevo = _esNuevo(endpoint), yaRenovo = false;
+  if(nuevo) body = await window.SesionEquipo.cuerpo(body);
 
   for(var i = 0; i <= retries; i++){
     try{
@@ -29,9 +42,24 @@ async function n8nFetch(endpoint, body, retries){
         signal:  controller.signal
       });
       clearTimeout(timer);
+      if(res.status >= 400 && res.status < 500){
+        var d4 = null;
+        try { d4 = await res.json(); } catch(e4){ d4 = null; }
+        var r4 = Array.isArray(d4) ? d4[0] : d4;
+        var c4 = r4 && (r4.codigo || r4.codigo_error);
+        if(c4){
+          if(nuevo && !yaRenovo && _SESION_MUERTA.indexOf(c4) >= 0){
+            yaRenovo = true;
+            var f = await window.SesionEquipo.forzar();
+            if(f.ok){ body = Object.assign({}, body, { token: f.token }); i--; continue; }
+          }
+          return d4;
+        }
+      }
       if(!res.ok) throw new Error('n8n ' + res.status);
       return res.json();
     } catch(e){
+      if(e && e.codigo) throw e;
       if(i === retries) throw e;
       console.log('[n8n] Reintentando (' + (i+1) + '/' + retries + ')…');
       await new Promise(function(r){ setTimeout(r, 2000); });

@@ -1,0 +1,13 @@
+// miperfil/incidencias (fts-chats#28) · SÓLO con token. Las incidencias del empleado del TOKEN.
+// Generador: node operaciones/kiosk/n8n/armar-sdk.js miperfil-incidencias  (reemplaza los __MARCADORES__)
+import { workflow, node, trigger, ifElse } from '@n8n/workflow-sdk';
+const ORIGENES = 'https://yinyo1.github.io,https://suite.fulltechnologysystems.com,https://fts-suite.pages.dev';
+const webhook = trigger({ type: 'n8n-nodes-base.webhook', version: 2.1, config: { name: 'Webhook', parameters: { httpMethod: 'POST', path: 'miperfil/incidencias', responseMode: 'responseNode', options: { allowedOrigins: ORIGENES } } } });
+const secreto = node({ type: 'n8n-nodes-base.set', version: 3.4, config: { name: 'Set - secreto', parameters: { mode: 'manual', includeOtherFields: false, assignments: { assignments: [{ id: 's1', name: 'secreto', type: 'string', value: '={{ $env.SUITE_JWT_SECRET }}' }] }, options: {} } } });
+const verificar = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Code - Verificar', parameters: { jsCode: __VERIFICAR__ } } });
+const siOk = ifElse({ version: 2.2, config: { name: 'IF - ok', parameters: { conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose' }, conditions: [{ leftValue: '={{ $json.ok }}', operator: { type: 'boolean', operation: 'true', singleValue: true } }], combinator: 'and' } } } });
+const leer = node({ type: 'n8n-nodes-base.httpRequest', version: 4.4, config: { name: 'HTTP - GET incidencias', parameters: { url: 'https://api.github.com/repos/yinyo1/fts-suite/contents/shared/incidencias-asistencia.json', authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth', sendQuery: true, queryParameters: { parameters: [{ name: 'ref', value: 'main' }] }, sendHeaders: true, headerParameters: { parameters: [{ name: 'Accept', value: 'application/vnd.github.v3.raw' }] }, options: { response: { response: { responseFormat: 'text', outputPropertyName: 'data' } } } }, credentials: { httpHeaderAuth: { id: 'i6g6Y7fNeZJW0GA3', name: 'GitHub FTS Suite' } } } });
+const filtrar = node({ type: 'n8n-nodes-base.code', version: 2, config: { name: 'Code - Filtrar', parameters: { jsCode: __FILTRAR__ } } });
+const respond = node({ type: 'n8n-nodes-base.respondToWebhook', version: 1.5, config: { name: 'Respond', parameters: { respondWith: 'json', responseBody: '={{ JSON.stringify($json) }}', options: { responseCode: '={{ $json._http || 200 }}' } } } });
+export default workflow('miperfil-incidencias', 'miperfil/incidencias')
+  .add(webhook).to(secreto).to(verificar).to(siOk.onTrue(leer.to(filtrar.to(respond))).onFalse(respond));

@@ -7,7 +7,7 @@
 <script>
   // Cache busting + BUILD_DATE expuesto a window.
   (function() {
-    const BUILD_DATE = '20261111-mp-pin-servidor';
+    const BUILD_DATE = '20261205-mp-sesion-equipo';
     window.BUILD_DATE = BUILD_DATE;
     if (!window.location.search.includes('v=')) {
       document.addEventListener('DOMContentLoaded', function() {
@@ -223,7 +223,7 @@
 <div class="mp-topbar">
   <div class="mp-topbar-left">
     <a class="mp-back-suite" id="mp-nav-btn" href="../../index.html">← Volver a Suite</a>
-    <span class="mp-build">build 20261111-mp-pin-servidor</span>
+    <span class="mp-build">build 20261205-mp-sesion-equipo</span>
   </div>
   <div id="mp-topbar-right">
     <span class="mp-user-info" id="mp-user-label" style="display:none"></span>
@@ -361,6 +361,9 @@
 </main>
 
 <!-- face-api.js para verificación facial (soft-fail si falla) -->
+<script src="../camino.js"></script>
+<script src="../auth-jwt.js"></script>
+<script src="../kiosko-sesion/cliente.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js" integrity="sha384-gzn2n++arkvyhdNLmUf1s6F5NZ8iAbZ7FhIt+Zw7Jlf1n/vNTmZ3+cYr7S4ogyco" crossorigin="anonymous"></script>
 <script>
 'use strict';
@@ -395,7 +398,21 @@ function normalize(s){ return String(s||'').toLowerCase().normalize('NFD').repla
 // ═══════════════════════════════════════════════
 // INIT — al cargar, decidir si mostrar login o dashboard
 // ═══════════════════════════════════════════════
+// fts-chats#28 · Camino nuevo (shared/camino.js): Mi Perfil sólo abre con sesión de equipo de una
+// cuenta personal con miperfil:propio; la lista trae sólo a esa persona y el PIN es el suyo.
+// Camino viejo: arranca exactamente como hoy.
+function mp_nuevo(){ return !!(window.FTSCamino && window.FTSCamino.esNuevo() && window.SesionEquipo); }
+async function mp_cuerpo(b){ return mp_nuevo() ? window.SesionEquipo.cuerpo(b) : b; }
 document.addEventListener('DOMContentLoaded', function(){
+  if (!mp_nuevo()) { mp_arrancar(); return; }
+  window.SesionEquipo.asegurar({ titulo: 'Mi Perfil', scopeRequerido: 'miperfil:propio' }).then(function(eq){
+    // La sesión de Mi Perfil (PIN + selfie) debe ser de la MISMA persona que la sesión de equipo.
+    var s = mp_get_session(), u = eq && eq.usuario;
+    if (s && (!u || Number(s.empleado_id) !== Number(u.empleado_id))) { try { sessionStorage.removeItem(SESSION_KEY); } catch(e){} }
+    mp_arrancar();
+  });
+});
+function mp_arrancar(){
   const session = mp_get_session();
   const navType = mp_detect_nav_type();
   const internalRef = mp_referrer_is_internal();
@@ -434,7 +451,7 @@ document.addEventListener('DOMContentLoaded', function(){
       }
     } catch(e) { console.warn('[mi-perfil] build-check failed:', e.message); }
   }, 2000);
-});
+}
 
 // ═══════════════════════════════════════════════
 // SESSION HELPERS
@@ -503,6 +520,7 @@ function mp_save_session(emp){
 }
 function mp_logout(){
   try { sessionStorage.removeItem(SESSION_KEY); } catch(e){}
+  if (mp_nuevo()) window.SesionEquipo.salir();
   if (_camStream) { _camStream.getTracks().forEach(function(t){ t.stop(); }); _camStream = null; }
   location.reload();
 }
@@ -514,6 +532,7 @@ window.mp_logout = mp_logout;
 // celular ya logueado.
 function mp_logout_go_suite(){
   try { sessionStorage.removeItem(SESSION_KEY); } catch(e){}
+  if (mp_nuevo()) window.SesionEquipo.salir();
   if (_camStream) { _camStream.getTracks().forEach(function(t){ t.stop(); }); _camStream = null; }
   window.location.href = '../../index.html';
 }
@@ -575,7 +594,10 @@ async function cargarRolesEmpleado(empleadoId){
   try {
     // F2.1: roles auto-derivados desde Odoo (parent_id + departamento) via workflow n8n
     const url = 'https://primary-production-5c3c.up.railway.app/webhook/panel/derivar-roles?empleado_id=' + encodeURIComponent(empleadoId) + '&t=' + Date.now();
-    const res = await fetch(url, { cache: 'no-store' });
+    // Camino nuevo: POST con el token; el servidor toma el empleado del TOKEN, no del query.
+    const res = mp_nuevo()
+      ? await fetch(url, { method:'POST', cache:'no-store', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(await mp_cuerpo({})) })
+      : await fetch(url, { cache: 'no-store' });
     if (!res.ok){
       console.warn('[mi-perfil] derivar-roles HTTP', res.status);
       return [];
@@ -632,7 +654,7 @@ async function mp_load_empleados(){
     const res = await fetch(EMPLEADOS_ENDPOINT, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: '{}'
+      body: mp_nuevo() ? JSON.stringify(await mp_cuerpo({})) : '{}'
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -743,7 +765,7 @@ async function mp_verificar_servidor(empleadoId, pin){
   try {
     var res = await fetch(VERIFICAR_ENDPOINT, {
       method:'POST', headers:{ 'Content-Type':'application/json' }, signal: ctl.signal,
-      body: JSON.stringify({ empleado_id: empleadoId, tipo:'verificar_pin', pin: String(pin), dispositivo_id: mp_dispositivo() })
+      body: JSON.stringify(await mp_cuerpo({ empleado_id: empleadoId, tipo:'verificar_pin', pin: String(pin), dispositivo_id: mp_dispositivo() }))
     });
     if (res.status >= 500) return { servidor:false, motivo:'http_5xx' };
     var data = null;
